@@ -1,14 +1,14 @@
 """Tests for src.advisory.advisory_mapper."""
 
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from src.advisory.advisory_mapper import (
+    _format_hour,
     build_advisory,
     get_advisory_text,
     load_thresholds,
-    _format_hour,
 )
 
 
@@ -43,22 +43,22 @@ class TestGetAdvisoryText:
 class TestFormatHour:
     def test_morning_utc_to_pkt(self):
         # 04:00 UTC = 09:00 PKT
-        dt = datetime(2026, 11, 12, 4, 0, tzinfo=timezone.utc)
+        dt = datetime(2026, 11, 12, 4, 0, tzinfo=UTC)
         assert _format_hour(dt) == "9 AM"
 
     def test_noon_pkt(self):
         # 07:00 UTC = 12:00 PKT
-        dt = datetime(2026, 11, 12, 7, 0, tzinfo=timezone.utc)
+        dt = datetime(2026, 11, 12, 7, 0, tzinfo=UTC)
         assert _format_hour(dt) == "12 PM"
 
     def test_midnight_pkt(self):
         # 19:00 UTC = 00:00 PKT next day
-        dt = datetime(2026, 11, 12, 19, 0, tzinfo=timezone.utc)
+        dt = datetime(2026, 11, 12, 19, 0, tzinfo=UTC)
         assert _format_hour(dt) == "12 AM"
 
     def test_afternoon_pkt(self):
         # 10:00 UTC = 15:00 PKT = 3 PM
-        dt = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)
+        dt = datetime(2026, 11, 12, 10, 0, tzinfo=UTC)
         assert _format_hour(dt) == "3 PM"
 
 
@@ -68,7 +68,7 @@ class TestFormatHour:
 class TestBuildAdvisory:
     def _make_forecasts(self, categories):
         """Helper: 3 windows starting at 10:00 UTC."""
-        base = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)
+        base = datetime(2026, 11, 12, 10, 0, tzinfo=UTC)
         windows = [
             {"window": "0-5h", "start": base, "end": base + timedelta(hours=4)},
             {"window": "5-10h", "start": base + timedelta(hours=5), "end": base + timedelta(hours=9)},
@@ -130,8 +130,8 @@ class TestBuildAdvisory:
         """Hours in the advisory should be in Pakistan time (UTC+5)."""
         forecasts = [
             {"window": "0-5h",
-             "start": datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc),
-             "end": datetime(2026, 11, 12, 14, 0, tzinfo=timezone.utc),
+             "start": datetime(2026, 11, 12, 10, 0, tzinfo=UTC),
+             "end": datetime(2026, 11, 12, 14, 0, tzinfo=UTC),
              "risk_category": "Unhealthy"},
         ]
         result = build_advisory(forecasts, thresholds)

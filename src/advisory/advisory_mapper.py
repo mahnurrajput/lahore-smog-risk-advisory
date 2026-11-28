@@ -10,7 +10,6 @@ Usage:
     # forecasts = [{"window": "0-5h", "start": ..., "end": ..., "risk_category": "Unhealthy"}, ...]
 """
 
-from datetime import timezone, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -75,9 +74,9 @@ def build_advisory(forecasts, thresholds=None):
         start = f["start"]
         end = f["end"]
         if isinstance(start, str):
-            start = dt.fromisoformat(start.replace("Z", "+00:00"))
+            start = dt.fromisoformat(start)
         if isinstance(end, str):
-            end = dt.fromisoformat(end.replace("Z", "+00:00"))
+            end = dt.fromisoformat(end)
         parsed.append({
             "start": start,
             "end": end,

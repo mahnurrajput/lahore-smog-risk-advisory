@@ -8,6 +8,11 @@ Steps:
     2. Split by time (configs/model_params.yaml): test = last 14 days, 1-day gap before it.
     3. Train the baseline: MultiOutputClassifier(Pipeline([StandardScaler(), LogisticRegression()])).
     4. Metrics on the test set: macro-F1 and accuracy per window + average macro-F1.
+    5. Log params, metrics and the model to DagsHub MLflow (experiment from pipeline_config.yaml).
+       Registering the model and @champion happen only in evaluate.py (Module 5.3).
+
+MLflow credentials come from env vars MLFLOW_TRACKING_URI, MLFLOW_TRACKING_USERNAME,
+MLFLOW_TRACKING_PASSWORD (or the local .env file).
 
 Before running:
     dvc pull                                            # or: dvc repro
@@ -18,10 +23,14 @@ Run from the repo root:
 """
 
 import logging
+import os
 from pathlib import Path
 
+import mlflow
+import mlflow.sklearn
 import pandas as pd
 import yaml
+from mlflow.models import infer_signature
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.multioutput import MultiOutputClassifier
@@ -34,11 +43,22 @@ from src.feature_store.offline_store import get_training_data
 log = logging.getLogger(__name__)
 
 MODEL_PARAMS_PATH = Path("configs/model_params.yaml")
+MLFLOW_ENV_VARS = ["MLFLOW_TRACKING_URI", "MLFLOW_TRACKING_USERNAME", "MLFLOW_TRACKING_PASSWORD"]
 
 
 def load_model_params(path=MODEL_PARAMS_PATH):
     with open(path, encoding="utf-8-sig") as f:
         return yaml.safe_load(f)
+
+
+def load_mlflow_env(path=Path(".env")):
+    """Copy the MLFLOW_* values from .env into the environment, unless already set."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        name, _, value = line.partition("=")
+        if name in MLFLOW_ENV_VARS and not os.environ.get(name):
+            os.environ[name] = value.strip().strip("\"'")
 
 
 def time_split(df, test_days, gap_days):
@@ -80,19 +100,53 @@ def train_and_evaluate(model, train, test, cfg):
     return compute_metrics(test[label_cols].to_numpy(dtype=int), y_pred, label_cols)
 
 
+def train_and_log(run_name, model, model_params, train, test, cfg):
+    """Train and evaluate in one MLflow run; log params, metrics and the model.
+
+    Returns (run_id, metrics).
+    """
+    with mlflow.start_run(run_name=run_name) as run:
+        metrics = train_and_evaluate(model, train, test, cfg)
+
+        mlflow.log_params(model_params)
+        mlflow.log_params({
+            "train_rows": len(train),
+            "test_rows": len(test),
+            "train_end": train["timestamp"].max(),
+            "test_start": test["timestamp"].min(),
+        })
+        mlflow.log_metrics(metrics)
+
+        X_example = test[cfg["features"]].head(5)
+        mlflow.sklearn.log_model(model, "model",
+                                 signature=infer_signature(X_example, model.predict(X_example)))
+    return run.info.run_id, metrics
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config()
     params = load_model_params()
+    load_mlflow_env()
+    mlflow.set_experiment(cfg["mlflow"]["experiment_name"])
 
     df = get_training_data(cfg)
     train, test = time_split(df, params["split"]["test_days"], params["split"]["gap_days"])
     log.info("Train: %d rows (until %s), test: %d rows (from %s)",
              len(train), train["timestamp"].max(), len(test), test["timestamp"].min())
 
-    metrics = train_and_evaluate(build_baseline(params), train, test, cfg)
+    baseline_params = {
+        "model_type": "logistic_regression",
+        "random_state": params["random_state"],
+        "test_days": params["split"]["test_days"],
+        "gap_days": params["split"]["gap_days"],
+        **params["logistic_regression"],
+    }
+    run_id, metrics = train_and_log("baseline_logistic_regression", build_baseline(params),
+                                    baseline_params, train, test, cfg)
     for name, value in metrics.items():
         log.info("%s = %.4f", name, value)
+    log.info("Logged MLflow run %s", run_id)
 
 
 if __name__ == "__main__":

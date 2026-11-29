@@ -24,8 +24,9 @@ data/predictions/*
 data/monitoring/*
 !data/monitoring/.gitkeep
 
-# Feast local registry + SQLite online store
-src/feature_store/feature_repo/data/
+# Feast local registry + SQLite online store (paths set in feature_store.yaml)
+data/registry.db
+data/online_store.db
 
 # Tool caches
 .pytest_cache/

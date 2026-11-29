@@ -220,3 +220,35 @@ def test_batch_predict_skips_stale_online_features(online_cfg):
     later = df["timestamp"].max() + pd.Timedelta(days=30)
     cfg = {**cfg, "paths": {**cfg["paths"], "predictions": cfg["paths"]["predictions"] + ".stale.csv"}}
     assert batch_predict.run(model, "7", cfg, now=later).empty
+
+
+# ---------------------------------------------------------------------------
+# Training-serving skew (Module 4.4)
+# ---------------------------------------------------------------------------
+
+def _newest_offline_row_per_station(cfg):
+    offline = get_training_data(cfg)
+    newest = offline.sort_values("timestamp").groupby("station_id").tail(1)
+    return newest.sort_values("station_id").reset_index(drop=True)
+
+
+def test_training_serving_skew(online_cfg):
+    """The online store returns exactly the newest offline row of each station (same timestamp and values)."""
+    cfg, _ = online_cfg
+    offline = _newest_offline_row_per_station(cfg)
+    online = batch_predict.get_online_features(cfg).sort_values("station_id").reset_index(drop=True)
+
+    columns = ["station_id", "timestamp"] + CFG["features"]
+    pd.testing.assert_frame_equal(online[columns], offline[columns], check_dtype=False)
+
+
+def test_skew_check_detects_a_difference(online_cfg):
+    """Sanity check of the skew test itself: a changed value must make the comparison fail."""
+    cfg, _ = online_cfg
+    offline = _newest_offline_row_per_station(cfg)
+    online = batch_predict.get_online_features(cfg).sort_values("station_id").reset_index(drop=True)
+    online.loc[0, "pm25"] += 1.0
+
+    columns = ["station_id", "timestamp"] + CFG["features"]
+    with pytest.raises(AssertionError):
+        pd.testing.assert_frame_equal(online[columns], offline[columns], check_dtype=False)

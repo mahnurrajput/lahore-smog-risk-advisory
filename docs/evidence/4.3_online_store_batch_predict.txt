@@ -1,0 +1,97 @@
+
+========== 0. Starting point ==========
+$ git log -1 --oneline
+ee1796c test(feast): online store and batch prediction tests
+$ dvc status
+Data and pipelines are up to date.
+$ python -c import pandas as pd; d=pd.read_parquet('data/processed/features.parquet'); print(d.shape, d.station_id.nunique(), 'stations,', d.timestamp.min(), '->', d.timestamp.max())
+(146614, 28) 18 stations, 2025-05-27 07:00:00+00:00 -> 2026-11-15 03:00:00+00:00
+
+========== 1. Register the feature view (fresh registry + online store) ==========
+$ rm -f data/registry.db data/online_store.db
+$ feast -c src/feature_store/feature_repo apply
+Created entity station_id
+Created feature view smog_features
+Created sqlite table lahore_smog_risk_smog_features
+
+========== 2. First materialize: loads the newest row of every station into the SQLite online store ==========
+$ python -m src.feature_store.materialize
+2026-11-29 12:07:15,675 INFO First run: materializing 2025-05-27 07:00:00+00:00 to 2026-11-29 07:07:15.611241+00:00
+Materializing 1 feature views from 2025-05-27 12:00:00+05:00 to 2026-11-29 12:07:15+05:00 into the sqlite online store.
+smog_features:
+
+========== 3. Second materialize (hourly run): only new rows since the last run, so nothing new here ==========
+$ python -m src.feature_store.materialize
+2026-11-29 12:07:25,093 INFO Materializing new rows up to 2026-11-29 07:07:25.059478+00:00
+Materializing 1 feature views to 2026-11-29 12:07:25+05:00 into the sqlite online store.
+smog_features from 2026-11-29 12:07:15+05:00 to 2026-11-29 12:07:25+05:00:
+
+========== 4. Online store contents (newest feature timestamp per station) ==========
+$ python -c 
+from src.data.ingest_weather import load_config
+from src.serving.batch_predict import get_online_features
+df = get_online_features(load_config())
+print(df[['station_id', 'timestamp', 'pm25', 'pm25_lag_1h', 'hour_of_day']].to_string(index=False))
+print(len(df), 'stations,', df.shape[1] - 2, 'features')
+ station_id                 timestamp  pm25  pm25_lag_1h  hour_of_day
+    4527035 2026-11-14 23:00:00+00:00 157.0        145.0           23
+    4527173 2026-11-14 23:00:00+00:00 191.0        219.0           23
+    4527402 2026-11-14 23:00:00+00:00 151.0        151.0           23
+    4554729 2026-11-14 23:00:00+00:00 135.0        113.0           23
+    4555745 2026-11-14 23:00:00+00:00 154.0        144.0           23
+    4557686 2026-11-10 22:00:00+00:00 250.0        259.0           22
+    4565933 2026-11-14 23:00:00+00:00 161.0        173.0           23
+    4568423 2026-11-15 00:00:00+00:00 140.0        147.0            0
+    4605119 2026-11-14 23:00:00+00:00 173.0        189.0           23
+    4609353 2026-11-15 03:00:00+00:00 231.0        227.0            3
+    4618814 2026-11-14 23:00:00+00:00 167.0        178.0           23
+    4698865 2026-11-15 03:00:00+00:00 129.0        138.0            3
+    4699919 2026-11-14 23:00:00+00:00 161.0        168.0           23
+    4700982 2026-11-14 23:00:00+00:00 211.0        171.0           23
+    4757305 2026-11-14 23:00:00+00:00 176.0        182.0           23
+    4515157 2026-09-30 07:00:00+00:00  26.8         32.0            7
+    4527306 2026-11-14 23:00:00+00:00 290.0        316.0           23
+    4535267 2026-09-25 18:00:00+00:00 119.0        121.0           18
+18 stations, 23 features
+
+========== 5. Batch prediction ==========
+# No @champion model is registered yet (Module 5.3), so this demo passes a throwaway
+# MultiOutputClassifier(StandardScaler + LogisticRegression) trained on 20,000 rows,
+# model_version='test', now = 2026-11-15 04:00 UTC (the data ends on Nov 15).
+# Output goes to a temporary predictions.csv, not data/predictions/.
+$ python <tmp>/try_batch.py <tmp>/evidence_predictions.csv
+WARNING Skipping station 4515157 (Barki, Lahore): last reading 2026-09-30 07:00:00+00:00 is older than 7 days
+WARNING Skipping station 4535267 (Gajju Matta (Kahna)): last reading 2026-09-25 18:00:00+00:00 is older than 7 days
+INFO Appended 16 predictions (model version test) to <tmp>/evidence_predictions.csv
+WARNING Skipping station 4515157 (Barki, Lahore): last reading 2026-09-30 07:00:00+00:00 is older than 7 days
+WARNING Skipping station 4535267 (Gajju Matta (Kahna)): last reading 2026-09-25 18:00:00+00:00 is older than 7 days
+INFO Nothing new to predict
+    station_id                 timestamp              predicted_at model_version  risk_0_5h  risk_0_5h_confidence  risk_5_10h  risk_5_10h_confidence  risk_10_15h  risk_10_15h_confidence
+0      4527035 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.7896           2                 0.5624            2                  0.6143
+1      4527173 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.8574           3                 0.4968            2                  0.6916
+2      4527402 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.7432           2                 0.5626            2                  0.6508
+3      4554729 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.5853           2                 0.6192            2                  0.5027
+4      4555745 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.7669           2                 0.5839            2                  0.5145
+5      4557686 2026-11-10 22:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.9909           3                 0.8563            2                  0.5599
+6      4565933 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.7740           2                 0.5470            2                  0.6981
+7      4568423 2026-11-15 00:00:00+00:00 2026-11-15 04:00:00+00:00          test          2                0.7603           2                 0.6235            3                  0.5454
+8      4605119 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.8720           3                 0.5817            2                  0.7044
+9      4609353 2026-11-15 03:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.8825           2                 0.5851            3                  0.8077
+10     4618814 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.8281           2                 0.4889            2                  0.6792
+11     4698865 2026-11-15 03:00:00+00:00 2026-11-15 04:00:00+00:00          test          2                0.8729           2                 0.6641            2                  0.4771
+12     4699919 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.9167           3                 0.8000            2                  0.5952
+13     4700982 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.9748           3                 0.7552            2                  0.6764
+14     4757305 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.8997           2                 0.5059            2                  0.6958
+16     4527306 2026-11-14 23:00:00+00:00 2026-11-15 04:00:00+00:00          test          3                0.9999           3                 0.9555            3                  0.5899
+--- second run (same hour):
+0 new rows
+$ head -4 predictions.csv
+station_id,timestamp,predicted_at,model_version,risk_0_5h,risk_0_5h_confidence,risk_5_10h,risk_5_10h_confidence,risk_10_15h,risk_10_15h_confidence
+4527035,2026-11-14 23:00:00+00:00,2026-11-15 04:00:00+00:00,test,3,0.7896,2,0.5624,2,0.6143
+4527173,2026-11-14 23:00:00+00:00,2026-11-15 04:00:00+00:00,test,3,0.8574,3,0.4968,2,0.6916
+4527402,2026-11-14 23:00:00+00:00,2026-11-15 04:00:00+00:00,test,3,0.7432,2,0.5626,2,0.6508
+
+========== 6. Tests ==========
+$ python -m pytest -q -p no:warnings tests/test_feature_store.py
+.....                                                                    [100%]
+5 passed in 11.76s

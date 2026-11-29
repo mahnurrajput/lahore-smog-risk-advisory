@@ -1,0 +1,31 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python -m src.features.preprocessing
+    deps:
+    - path: configs/pipeline_config.yaml
+      hash: md5
+      md5: 828dee754207b280e6be3c0b13c500d7
+      size: 6520
+    - path: configs/risk_thresholds.yaml
+      hash: md5
+      md5: e61d1102fdd47680af9cbb2ceb1ca3c6
+      size: 1344
+    - path: data/raw
+      hash: md5
+      md5: d67547b3b2cb879f7ae6204eaf3d3178.dir
+      size: 12757673
+      nfiles: 1225
+    - path: src/features/preprocessing.py
+      hash: md5
+      md5: 19bd837bb403e1b1ad29c4fff5fd0ba2
+      size: 4576
+    - path: src/features/risk_labeling.py
+      hash: md5
+      md5: 91a6cc9819645b89c712266caf32fc58
+      size: 4923
+    outs:
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: 7ef552edf12c405a49d3a90723b003bc
+      size: 4734703

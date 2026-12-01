@@ -5,6 +5,11 @@ macro-F1/accuracy, the average macro-F1 and confusion matrices -- by reloading
 its logged model and rebuilding the same deterministic time-based test split
 used to train it (configs/model_params.yaml). This does not just trust the
 numbers train.py / tune.py already logged for the run.
+
+The quality gate lives ONLY in passes_quality_gate() below: promote only if
+avg_macro_f1 >= configs/model_params.yaml quality_gate.min_avg_macro_f1 AND the
+candidate is at least as good as the current @champion (if one exists).
+governance/model_comparison.py (Module 11.4) reuses this same function.
 """
 
 import logging
@@ -17,6 +22,7 @@ import matplotlib.pyplot as plt
 import mlflow
 import mlflow.sklearn
 from mlflow import MlflowClient
+from mlflow.exceptions import MlflowException
 from sklearn.metrics import confusion_matrix
 
 from src.feature_store.offline_store import get_training_data
@@ -65,6 +71,26 @@ def warn_if_metrics_disagree(run_id, recomputed_avg_macro_f1):
             "Run %s: recomputed avg_macro_f1 (%.4f) != logged value (%.4f)",
             run_id, recomputed_avg_macro_f1, logged,
         )
+
+
+def current_champion_score(name, alias):
+    """avg_macro_f1 of the current @champion, or None if there isn't one yet."""
+    try:
+        version = MlflowClient().get_model_version_by_alias(name, alias)
+    except MlflowException:
+        return None
+    return MlflowClient().get_run(version.run_id).data.metrics.get("avg_macro_f1")
+
+
+def passes_quality_gate(candidate_avg_macro_f1, champion_avg_macro_f1, min_avg_macro_f1):
+    """The ONLY place the promotion rule lives.
+
+    True if the candidate clears the minimum average macro-F1 AND is at least
+    as good as the current champion (no champion yet -> that half always passes).
+    """
+    meets_minimum = candidate_avg_macro_f1 >= min_avg_macro_f1
+    beats_champion = champion_avg_macro_f1 is None or candidate_avg_macro_f1 >= champion_avg_macro_f1
+    return meets_minimum and beats_champion
 
 
 def log_confusion_matrices(matrices):

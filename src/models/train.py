@@ -26,10 +26,18 @@ Run from the repo root:
 
 import logging
 import os
+import subprocess
+import time
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")  # no display in CI / Airflow / Kubeflow pods
+
+import matplotlib.pyplot as plt
 import mlflow
 import mlflow.sklearn
+import numpy as np
 import pandas as pd
 import yaml
 from mlflow.models import infer_signature
@@ -47,6 +55,7 @@ log = logging.getLogger(__name__)
 
 MODEL_PARAMS_PATH = Path("configs/model_params.yaml")
 MLFLOW_ENV_VARS = ["MLFLOW_TRACKING_URI", "MLFLOW_TRACKING_USERNAME", "MLFLOW_TRACKING_PASSWORD"]
+DVC_LOCK_PATH = Path("dvc.lock")
 
 
 def load_model_params(path=MODEL_PARAMS_PATH):
@@ -62,6 +71,64 @@ def load_mlflow_env(path=Path(".env")):
         name, _, value = line.partition("=")
         if name in MLFLOW_ENV_VARS and not os.environ.get(name):
             os.environ[name] = value.strip().strip("\"'")
+
+
+def git_commit():
+    """Current git commit hash, or None if git is unavailable."""
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True,
+        )
+        return result.stdout.strip() or None
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        return None
+
+
+def dvc_hash(output_path, lock_path=DVC_LOCK_PATH):
+    """md5 hash of a dvc.yaml stage output, read from dvc.lock. None if not tracked yet."""
+    if not lock_path.exists():
+        return None
+    with open(lock_path, encoding="utf-8-sig") as f:
+        lock = yaml.safe_load(f) or {}
+    for stage in lock.get("stages", {}).values():
+        for out in stage.get("outs", []):
+            if out.get("path") == str(output_path):
+                return out.get("md5")
+    return None
+
+
+def feast_repo_commit(repo_path):
+    """Latest git commit that touched the Feast feature repo, or None."""
+    try:
+        result = subprocess.run(
+            ["git", "log", "-1", "--format=%H", "--", str(repo_path)],
+            capture_output=True, text=True, check=True,
+        )
+        return result.stdout.strip() or None
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        return None
+
+
+def log_feature_importance(model, feature_names):
+    """Log a feature-importance bar chart, averaged over the per-window estimators.
+
+    Skipped when no per-window estimator exposes feature_importances_ (the
+    Logistic Regression baseline doesn't; XGBoost does).
+    """
+    importances = [est.feature_importances_ for est in model.estimators_
+                    if hasattr(est, "feature_importances_")]
+    if not importances:
+        return
+    avg_importance = np.mean(importances, axis=0)
+    order = np.argsort(avg_importance)
+
+    fig, ax = plt.subplots(figsize=(8, 6))
+    ax.barh([feature_names[i] for i in order], avg_importance[order])
+    ax.set_xlabel("Average feature importance (across the 3 windows)")
+    ax.set_title("Feature importance")
+    fig.tight_layout()
+    mlflow.log_figure(fig, "feature_importance.png")
+    plt.close(fig)
 
 
 def time_split(df, test_days, gap_days):
@@ -130,10 +197,17 @@ def train_and_evaluate(model, train, test, cfg):
 def train_and_log(run_name, model, model_params, train, test, cfg):
     """Train and evaluate in one MLflow run; log params, metrics and the model.
 
+    Also logs the git commit, DVC data hash, Feast repo commit, training
+    duration and a feature-importance plot (when the model has one) on every
+    run, so any run can be promoted (src/models/evaluate.py) and still be
+    fully traceable.
+
     Returns (run_id, metrics).
     """
     with mlflow.start_run(run_name=run_name) as run:
+        start = time.time()
         metrics = train_and_evaluate(model, train, test, cfg)
+        duration_seconds = time.time() - start
 
         mlflow.log_params(model_params)
         mlflow.log_params({
@@ -141,12 +215,17 @@ def train_and_log(run_name, model, model_params, train, test, cfg):
             "test_rows": len(test),
             "train_end": train["timestamp"].max(),
             "test_start": test["timestamp"].min(),
+            "git_commit": git_commit() or "unknown",
+            "dvc_hash": dvc_hash(cfg["paths"]["features"]) or "unknown",
+            "feast_repo_commit": feast_repo_commit(cfg["feast"]["repo_path"]) or "unknown",
         })
         mlflow.log_metrics(metrics)
+        mlflow.log_metric("training_duration_seconds", duration_seconds)
 
         X_example = test[cfg["features"]].head(5)
         mlflow.sklearn.log_model(model, "model",
                                  signature=infer_signature(X_example, model.predict(X_example)))
+        log_feature_importance(model, cfg["features"])
     return run.info.run_id, metrics
 
 

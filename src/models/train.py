@@ -1,4 +1,4 @@
-"""Train the models (Module 5.1: Logistic Regression baseline).
+"""Train the models (Module 5.1: Logistic Regression baseline, 5.2: XGBoost main model).
 
 One model = MultiOutputClassifier with 3 outputs (risk_0_5h, risk_5_10h, risk_10_15h),
 each with 4 classes (0 Safe, 1 Caution, 2 Unhealthy, 3 Hazardous).
@@ -7,8 +7,10 @@ Steps:
     1. Training data from the Feast offline store (station_id, timestamp, 23 features, 3 labels).
     2. Split by time (configs/model_params.yaml): test = last 14 days, 1-day gap before it.
     3. Train the baseline: MultiOutputClassifier(Pipeline([StandardScaler(), LogisticRegression()])).
-    4. Metrics on the test set: macro-F1 and accuracy per window + average macro-F1.
-    5. Log params, metrics and the model to DagsHub MLflow (experiment from pipeline_config.yaml).
+    4. Train the main model: MultiOutputClassifier(XGBClassifier()) with the defaults from
+       configs/model_params.yaml. Tuning over the small grid lives in src/models/tune.py.
+    5. Metrics on the test set: macro-F1 and accuracy per window + average macro-F1.
+    6. Log params, metrics and the model to DagsHub MLflow (experiment from pipeline_config.yaml).
        Registering the model and @champion happen only in evaluate.py (Module 5.3).
 
 MLflow credentials come from env vars MLFLOW_TRACKING_URI, MLFLOW_TRACKING_USERNAME,
@@ -36,6 +38,7 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.multioutput import MultiOutputClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from xgboost import XGBClassifier
 
 from src.data.ingest_weather import load_config
 from src.feature_store.offline_store import get_training_data
@@ -78,6 +81,30 @@ def build_baseline(params):
     """MultiOutputClassifier(Pipeline([StandardScaler(), LogisticRegression()]))."""
     lr = LogisticRegression(**params["logistic_regression"], random_state=params["random_state"])
     return MultiOutputClassifier(Pipeline([("scaler", StandardScaler()), ("model", lr)]))
+
+
+def xgboost_params(params, overrides=None):
+    """XGBoost defaults from model_params.yaml, with the tuning values on top."""
+    return {**params["xgboost"], **(overrides or {}), "random_state": params["random_state"]}
+
+
+def build_main(params, overrides=None):
+    """MultiOutputClassifier(XGBClassifier()) — one XGBoost per window.
+
+    XGBClassifier encodes the 4 class codes itself, so a window that is missing a
+    class in the training slice still trains.
+    """
+    return MultiOutputClassifier(XGBClassifier(**xgboost_params(params, overrides)))
+
+
+def logged_params(model_type, model_params, params):
+    """Model parameters plus the split settings, as logged to MLflow."""
+    return {
+        "model_type": model_type,
+        "test_days": params["split"]["test_days"],
+        "gap_days": params["split"]["gap_days"],
+        **model_params,
+    }
 
 
 def compute_metrics(y_true, y_pred, label_cols):
@@ -135,18 +162,26 @@ def main():
     log.info("Train: %d rows (until %s), test: %d rows (from %s)",
              len(train), train["timestamp"].max(), len(test), test["timestamp"].min())
 
-    baseline_params = {
-        "model_type": "logistic_regression",
-        "random_state": params["random_state"],
-        "test_days": params["split"]["test_days"],
-        "gap_days": params["split"]["gap_days"],
-        **params["logistic_regression"],
-    }
-    run_id, metrics = train_and_log("baseline_logistic_regression", build_baseline(params),
-                                    baseline_params, train, test, cfg)
-    for name, value in metrics.items():
-        log.info("%s = %.4f", name, value)
-    log.info("Logged MLflow run %s", run_id)
+    for label in [w["label"] for w in cfg["labels"]["windows"]]:
+        counts = train[label].value_counts().sort_index().to_dict()
+        log.info("Train class balance %s: %s", label, counts)
+
+    baseline_params = logged_params(
+        "logistic_regression",
+        {"random_state": params["random_state"], **params["logistic_regression"]},
+        params,
+    )
+    main_params = logged_params("xgboost", xgboost_params(params), params)
+
+    runs = [
+        ("baseline_logistic_regression", build_baseline(params), baseline_params),
+        ("xgboost", build_main(params), main_params),
+    ]
+    for run_name, model, model_params in runs:
+        run_id, metrics = train_and_log(run_name, model, model_params, train, test, cfg)
+        log.info("%s -> run %s", run_name, run_id)
+        for name, value in metrics.items():
+            log.info("  %s = %.4f", name, value)
 
 
 if __name__ == "__main__":

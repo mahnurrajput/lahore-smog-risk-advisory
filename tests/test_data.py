@@ -1,10 +1,14 @@
-"""Tests for src/data/validate.py (run from the repo root: python -m pytest tests/test_data.py)."""
+"""Tests for src/data/validate.py and the weather/station merge (Modules 1.3 and 1.2).
+
+Run from the repo root: python -m pytest tests/test_data.py
+"""
 
 import logging
 
 import pandas as pd
 import pytest
 
+from src.data.ingest_weather import merge_weather_with_stations
 from src.data.validate import (
     drop_bad_rows,
     filter_fresh_stations,
@@ -131,3 +135,98 @@ def test_freshness_can_be_turned_off_for_history(cfg):
     df = make_df(cfg, end=NOW - pd.Timedelta(days=100))
     clean, passed = validate(df, cfg, now=NOW, apply_freshness=False)
     assert passed and len(clean) == 3
+
+
+# ===========================================================================
+# Merging weather onto station rows by UTC hour — Module 6.1
+# ===========================================================================
+HOURS = pd.date_range("2026-11-16 00:00", periods=3, freq="h", tz="UTC")
+
+
+def write_partition(root, date, name, df):
+    path = root / f"date={date}" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path, index=False)
+
+
+def write_sources(tmp_path, stations, weather):
+    """Save one station partition and one weather partition; return the two directories."""
+    openaq_dir = tmp_path / "openaq"
+    weather_dir = tmp_path / "weather"
+    write_partition(openaq_dir, "2026-11-16", "openaq.parquet", stations)
+    write_partition(weather_dir, "2026-11-16", "weather.parquet", weather)
+    return weather_dir, openaq_dir
+
+
+def station_rows(timestamps, pm25, station_id=4527035):
+    return pd.DataFrame({
+        "station_id": station_id,
+        "timestamp": timestamps,
+        "pm25": pm25,
+    })
+
+
+def weather_rows(timestamps, temperature):
+    return pd.DataFrame({"timestamp": timestamps, "temperature_2m": temperature})
+
+
+def test_weather_lands_on_the_matching_utc_hour(tmp_path):
+    weather_dir, openaq_dir = write_sources(
+        tmp_path,
+        station_rows(HOURS, [100.0, 110.0, 120.0]),
+        weather_rows(HOURS, [16.0, 17.0, 18.0]),
+    )
+    merged = merge_weather_with_stations(weather_dir, openaq_dir).sort_values("timestamp")
+
+    assert len(merged) == 3  # one row per station-hour, nothing duplicated
+    assert list(merged["temperature_2m"]) == [16.0, 17.0, 18.0]
+    assert list(merged["pm25"]) == [100.0, 110.0, 120.0]
+
+
+def test_station_hour_without_weather_keeps_the_row_and_leaves_weather_empty(tmp_path):
+    weather_dir, openaq_dir = write_sources(
+        tmp_path,
+        station_rows(HOURS, [100.0, 110.0, 120.0]),
+        weather_rows(HOURS[:2], [16.0, 17.0]),  # the last hour has no weather yet
+    )
+    merged = merge_weather_with_stations(weather_dir, openaq_dir).sort_values("timestamp")
+
+    assert len(merged) == 3
+    assert pd.isna(merged.iloc[2]["temperature_2m"])
+
+
+def test_duplicated_station_hour_is_deduplicated_keeping_the_last(tmp_path):
+    stations = pd.concat([
+        station_rows(HOURS, [100.0, 110.0, 120.0]),
+        station_rows(HOURS[:1], [999.0]),  # the same hour pulled again
+    ])
+    weather_dir, openaq_dir = write_sources(tmp_path, stations, weather_rows(HOURS, [16.0, 17.0, 18.0]))
+    merged = merge_weather_with_stations(weather_dir, openaq_dir).sort_values("timestamp")
+
+    assert len(merged) == 3
+    assert merged.iloc[0]["pm25"] == 999.0
+
+
+def test_merged_types_are_utc_timestamps_and_numbers(tmp_path):
+    weather_dir, openaq_dir = write_sources(
+        tmp_path,
+        station_rows(HOURS, [100.0, 110.0, 120.0]),
+        weather_rows(HOURS, [16.0, 17.0, 18.0]),
+    )
+    merged = merge_weather_with_stations(weather_dir, openaq_dir)
+
+    assert str(merged["timestamp"].dt.tz) == "UTC"
+    assert pd.api.types.is_numeric_dtype(merged["pm25"])
+    assert pd.api.types.is_numeric_dtype(merged["temperature_2m"])
+    assert pd.api.types.is_integer_dtype(merged["station_id"])
+
+
+def test_no_weather_or_no_station_data_returns_an_empty_frame(tmp_path, caplog):
+    empty_weather = tmp_path / "weather"
+    empty_weather.mkdir()
+    openaq_dir = tmp_path / "openaq"
+    write_partition(openaq_dir, "2026-11-16", "openaq.parquet", station_rows(HOURS, [1.0, 2.0, 3.0]))
+
+    with caplog.at_level(logging.WARNING):
+        assert merge_weather_with_stations(empty_weather, openaq_dir).empty
+    assert "No weather data found" in caplog.text

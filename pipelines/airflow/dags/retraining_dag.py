@@ -1,6 +1,6 @@
 """Daily retraining DAG (Module 7.3).
 
-ground_truth -> drift_check -> decide
+ground_truth -> drift_check -> decide -> version_data -> trigger_kfp
 
 - ground_truth: compare past predictions with what actually happened (Module 10.5);
   writes live accuracy and macro-F1 to data/monitoring/performance.csv
@@ -9,6 +9,9 @@ ground_truth -> drift_check -> decide
 - decide: ShortCircuitOperator. Retraining goes on only if there is drift, OR the latest
   live macro-F1 is below the quality gate minimum, OR it is the weekly retrain day,
   OR the DAG was started by hand. Otherwise every later task is skipped.
+- version_data: dvc add data/raw -> dvc repro -> dvc push (DagsHub) -> dvc push -r s3
+- trigger_kfp: run_pipeline.py submits the Kubeflow training pipeline with the Git commit
+  and DVC data hash (KFP_HOST, default: the host's port-forward on 8888)
 
 Every task runs our code with the project venv (/opt/project-venv), never with
 Airflow's own Python environment. The project folder is mounted at PROJECT_DIR.
@@ -26,6 +29,15 @@ from airflow.operators.python import ShortCircuitOperator
 
 PROJECT_DIR = os.environ.get("PROJECT_DIR", "/opt/airflow/project")
 PYTHON = "/opt/project-venv/bin/python"
+VENV_BIN = "/opt/project-venv/bin"
+# from inside the container, "localhost" would be the container itself
+KFP_HOST = os.environ.get("KFP_HOST", "http://host.docker.internal:8888")
+
+# The venv goes first on PATH so that the `python` in dvc.yaml is the project's Python
+VERSION_DATA = (
+    f"cd {PROJECT_DIR} && export PATH={VENV_BIN}:$PATH"
+    " && dvc add data/raw && dvc repro && dvc push && dvc push -r s3"
+)
 
 
 def run_module(module):
@@ -71,7 +83,7 @@ def should_retrain(dag_run, data_interval_end, ti):
 
 with DAG(
     dag_id="retraining_dag",
-    description="Daily: ground truth -> drift check -> decide",
+    description="Daily: ground truth -> drift check -> decide -> version data -> train",
     schedule="@daily",
     start_date=datetime(2026, 11, 1),
     catchup=False,
@@ -92,4 +104,13 @@ with DAG(
         python_callable=should_retrain,
     )
 
-    ground_truth >> drift_check >> decide
+    version_data = BashOperator(
+        task_id="version_data",
+        bash_command=VERSION_DATA,
+    )
+    trigger_kfp = BashOperator(
+        task_id="trigger_kfp",
+        bash_command=f"{run_module('pipelines.kubeflow.run_pipeline')} --host {KFP_HOST}",
+    )
+
+    ground_truth >> drift_check >> decide >> version_data >> trigger_kfp

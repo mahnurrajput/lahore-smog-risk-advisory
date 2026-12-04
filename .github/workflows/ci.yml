@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Lint
+        run: ruff check .
+
+      # "python -m" puts the repo root on the import path, so tests can import src
+      - name: Test
+        run: python -m pytest -q
+
+  docker-build:
+    name: Docker build
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Dockerfile.ml for now; switch to Dockerfile.api once Module 8.3 is merged
+      - name: Build image
+        run: docker build -f docker/Dockerfile.ml -t lahore-smog-ml:ci .

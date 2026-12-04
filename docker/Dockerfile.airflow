@@ -1,0 +1,20 @@
+# Airflow image (Module 7.1).
+# Airflow's own libraries conflict with ours, so our project libraries go into a
+# separate virtual environment at /opt/project-venv. Every DAG task runs our code with
+#   /opt/project-venv/bin/python -m <module>
+# The project folder is mounted at /opt/airflow/project by docker-compose.yml.
+FROM apache/airflow:2.9.3-python3.11
+
+USER root
+# git: used by train.py (commit hash) and by DVC in the retraining DAG
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt /tmp/requirements.txt
+RUN python -m venv /opt/project-venv \
+    && /opt/project-venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/project-venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
+    && chown -R airflow /opt/project-venv
+
+USER airflow

@@ -33,6 +33,7 @@ feast==0.40.1
 
 # Orchestration (Kubeflow Pipelines SDK)
 kfp==2.8.0
+kfp-kubernetes==1.2.0     # Kubernetes Secret -> env vars in pipeline pods (Module 7.2)
 
 # Serving
 flask==3.0.3

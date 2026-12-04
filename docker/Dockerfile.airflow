@@ -10,11 +10,15 @@ USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
+# The mounted project folder is owned by the host user, not by airflow: without this,
+# git refuses it ("dubious ownership") and the KFP run gets git_commit = "unknown"
+RUN git config --system --add safe.directory /opt/airflow/project
 
 COPY requirements.txt /tmp/requirements.txt
+# pathspec<0.13: dvc 3.55.2 crashes with pathspec 1.x (cannot import _DIR_MARK)
 RUN python -m venv /opt/project-venv \
     && /opt/project-venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/project-venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
+    && /opt/project-venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt "pathspec<0.13" \
     && chown -R airflow /opt/project-venv
 
 USER airflow

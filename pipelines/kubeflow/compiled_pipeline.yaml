@@ -1,0 +1,327 @@
+# PIPELINE DEFINITION
+# Name: lahore-smog-risk-training
+# Description: dvc pull + Feast offline + time split -> train (MLflow) -> quality gate + @champion
+# Inputs:
+#    dvc_hash: str [Default: 'unknown']
+#    git_commit: str [Default: 'unknown']
+#    run_tuning_grid: bool [Default: True]
+components:
+  comp-evaluate:
+    executorLabel: exec-evaluate
+    inputDefinitions:
+      artifacts:
+        features:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        run_id:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: BOOLEAN
+  comp-preprocess:
+    executorLabel: exec-preprocess
+    inputDefinitions:
+      parameters:
+        dvc_hash:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        features:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        test_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        train_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-train:
+    executorLabel: exec-train
+    inputDefinitions:
+      artifacts:
+        test_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        train_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        dvc_hash:
+          parameterType: STRING
+        git_commit:
+          parameterType: STRING
+        run_tuning_grid:
+          defaultValue: true
+          isOptional: true
+          parameterType: BOOLEAN
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+deploymentSpec:
+  executors:
+    exec-evaluate:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate(run_id: str, features: Input[Dataset]) -> bool:\n  \
+          \  import logging\n    import os\n    import shutil\n    import subprocess\n\
+          \n    import mlflow\n\n    logging.basicConfig(level=logging.INFO, format=\"\
+          %(asctime)s %(levelname)s %(message)s\")\n    log = logging.getLogger(\"\
+          evaluate\")\n    os.chdir(\"/app\")\n\n    from src.data.ingest_weather\
+          \ import load_config\n    from src.models.evaluate import evaluate_run\n\
+          \n    cfg = load_config()\n    mlflow.set_experiment(cfg[\"mlflow\"][\"\
+          experiment_name\"])\n\n    os.makedirs(os.path.dirname(cfg[\"paths\"][\"\
+          features\"]), exist_ok=True)\n    shutil.copy(features.path, cfg[\"paths\"\
+          ][\"features\"])\n    subprocess.run(\n        [\"feast\", \"-c\", cfg[\"\
+          feast\"][\"repo_path\"], \"apply\"],\n        check=True, env={**os.environ,\
+          \ \"PYTHONPATH\": \"/app\"},\n    )\n\n    passed, metrics, version = evaluate_run(run_id,\
+          \ cfg)\n    if passed:\n        log.info(\"PROMOTED run %s (avg_macro_f1\
+          \ %.4f) -> version %s is now @%s\",\n                 run_id, metrics[\"\
+          avg_macro_f1\"], version, cfg[\"mlflow\"][\"champion_alias\"])\n    else:\n\
+          \        log.info(\"Gate FAILED for run %s (avg_macro_f1 %.4f): champion\
+          \ unchanged\",\n                 run_id, metrics[\"avg_macro_f1\"])\n  \
+          \  return bool(passed)  # the gate compares numpy floats -> numpy.bool_,\
+          \ KFP wants a plain bool\n\n"
+        image: lahore-smog-ml:0.1
+    exec-preprocess:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - preprocess
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef preprocess(\n    dvc_hash: str,\n    features: Output[Dataset],\n\
+          \    train_data: Output[Dataset],\n    test_data: Output[Dataset],\n):\n\
+          \    import logging\n    import os\n    import shutil\n    import subprocess\n\
+          \n    logging.basicConfig(level=logging.INFO, format=\"%(asctime)s %(levelname)s\
+          \ %(message)s\")\n    log = logging.getLogger(\"preprocess\")\n    os.chdir(\"\
+          /app\")\n\n    from src.data.ingest_weather import load_config\n    from\
+          \ src.feature_store.offline_store import get_training_data\n    from src.models.train\
+          \ import dvc_hash as lock_hash\n    from src.models.train import load_model_params,\
+          \ time_split\n\n    cfg = load_config()\n    params = load_model_params()\n\
+          \    features_path = cfg[\"paths\"][\"features\"]\n\n    # The image's dvc.lock\
+          \ must describe the data version this run was started for\n    image_hash\
+          \ = lock_hash(features_path)\n    if dvc_hash != \"unknown\" and dvc_hash\
+          \ != image_hash:\n        raise ValueError(\n            f\"dvc_hash {dvc_hash}\
+          \ does not match the image's dvc.lock ({image_hash}): \"\n            \"\
+          rebuild the lahore-smog-ml image from the current commit\"\n        )\n\n\
+          \    # DagsHub login for DVC: same user/token as MLflow, written to the\
+          \ pod's config.local only\n    for option, env_var in [(\"user\", \"MLFLOW_TRACKING_USERNAME\"\
+          ), (\"password\", \"MLFLOW_TRACKING_PASSWORD\")]:\n        subprocess.run([\"\
+          dvc\", \"remote\", \"modify\", \"--local\", \"origin\", option, os.environ[env_var]],\
+          \ check=True)\n    subprocess.run([\"dvc\", \"remote\", \"modify\", \"--local\"\
+          , \"origin\", \"auth\", \"basic\"], check=True)\n    subprocess.run([\"\
+          dvc\", \"pull\", features_path], check=True)\n    log.info(\"Pulled %s (md5\
+          \ %s)\", features_path, image_hash)\n\n    # Register the feature view so\
+          \ the Feast offline store can read the data\n    subprocess.run(\n     \
+          \   [\"feast\", \"-c\", cfg[\"feast\"][\"repo_path\"], \"apply\"],\n   \
+          \     check=True, env={**os.environ, \"PYTHONPATH\": \"/app\"},\n    )\n\
+          \n    df = get_training_data(cfg)\n    train, test = time_split(df, params[\"\
+          split\"][\"test_days\"], params[\"split\"][\"gap_days\"])\n    log.info(\"\
+          Train: %d rows (until %s), test: %d rows (from %s)\",\n             len(train),\
+          \ train[\"timestamp\"].max(), len(test), test[\"timestamp\"].min())\n\n\
+          \    shutil.copy(features_path, features.path)\n    train.to_parquet(train_data.path,\
+          \ index=False)\n    test.to_parquet(test_data.path, index=False)\n\n"
+        image: lahore-smog-ml:0.1
+    exec-train:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train(\n    git_commit: str,\n    dvc_hash: str,\n    train_data:\
+          \ Input[Dataset],\n    test_data: Input[Dataset],\n    run_tuning_grid:\
+          \ bool = True,\n) -> str:\n    import logging\n    import os\n\n    import\
+          \ mlflow\n    import pandas as pd\n\n    logging.basicConfig(level=logging.INFO,\
+          \ format=\"%(asctime)s %(levelname)s %(message)s\")\n    log = logging.getLogger(\"\
+          train\")\n    os.chdir(\"/app\")\n\n    from src.data.ingest_weather import\
+          \ load_config\n    from src.models.train import (\n        build_baseline,\n\
+          \        build_main,\n        load_model_params,\n        logged_params,\n\
+          \        train_and_log,\n        xgboost_params,\n    )\n    from src.models.tune\
+          \ import grid_combinations, run_name_for\n\n    cfg = load_config()\n  \
+          \  params = load_model_params()\n    mlflow.set_experiment(cfg[\"mlflow\"\
+          ][\"experiment_name\"])\n\n    train_df = pd.read_parquet(train_data.path)\n\
+          \    test_df = pd.read_parquet(test_data.path)\n\n    candidates = [\n \
+          \       (\"baseline_logistic_regression\", build_baseline(params),\n   \
+          \      logged_params(\"logistic_regression\",\n                       {\"\
+          random_state\": params[\"random_state\"], **params[\"logistic_regression\"\
+          ]}, params)),\n        (\"xgboost\", build_main(params), logged_params(\"\
+          xgboost\", xgboost_params(params), params)),\n    ]\n    grid = grid_combinations(params[\"\
+          xgboost_tuning_grid\"]) if run_tuning_grid else []\n    for overrides in\
+          \ grid:\n        candidates.append((run_name_for(overrides), build_main(params,\
+          \ overrides),\n                           logged_params(\"xgboost_tuning\"\
+          , xgboost_params(params, overrides), params)))\n\n    tags = {\"pipeline_git_commit\"\
+          : git_commit, \"pipeline_dvc_hash\": dvc_hash, \"trained_by\": \"kubeflow\"\
+          }\n    best_run_id, best_score = None, -1.0\n    for number, (run_name,\
+          \ model, model_params) in enumerate(candidates, start=1):\n        run_id,\
+          \ metrics = train_and_log(run_name, model, model_params, train_df, test_df,\
+          \ cfg)\n        for name, value in tags.items():\n            mlflow.MlflowClient().set_tag(run_id,\
+          \ name, value)\n        log.info(\"[%d/%d] %s: avg_macro_f1 = %.4f (run\
+          \ %s)\",\n                 number, len(candidates), run_name, metrics[\"\
+          avg_macro_f1\"], run_id)\n        if metrics[\"avg_macro_f1\"] > best_score:\n\
+          \            best_run_id, best_score = run_id, metrics[\"avg_macro_f1\"\
+          ]\n\n    log.info(\"Best candidate: run %s with avg_macro_f1 = %.4f\", best_run_id,\
+          \ best_score)\n    return best_run_id\n\n"
+        image: lahore-smog-ml:0.1
+pipelineInfo:
+  description: dvc pull + Feast offline + time split -> train (MLflow) -> quality
+    gate + @champion
+  name: lahore-smog-risk-training
+root:
+  dag:
+    tasks:
+      evaluate:
+        cachingOptions: {}
+        componentRef:
+          name: comp-evaluate
+        dependentTasks:
+        - preprocess
+        - train
+        inputs:
+          artifacts:
+            features:
+              taskOutputArtifact:
+                outputArtifactKey: features
+                producerTask: preprocess
+          parameters:
+            run_id:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: train
+        taskInfo:
+          name: evaluate
+      preprocess:
+        cachingOptions: {}
+        componentRef:
+          name: comp-preprocess
+        inputs:
+          parameters:
+            dvc_hash:
+              componentInputParameter: dvc_hash
+        taskInfo:
+          name: preprocess
+      train:
+        cachingOptions: {}
+        componentRef:
+          name: comp-train
+        dependentTasks:
+        - preprocess
+        inputs:
+          artifacts:
+            test_data:
+              taskOutputArtifact:
+                outputArtifactKey: test_data
+                producerTask: preprocess
+            train_data:
+              taskOutputArtifact:
+                outputArtifactKey: train_data
+                producerTask: preprocess
+          parameters:
+            dvc_hash:
+              componentInputParameter: dvc_hash
+            git_commit:
+              componentInputParameter: git_commit
+            run_tuning_grid:
+              componentInputParameter: run_tuning_grid
+        taskInfo:
+          name: train
+  inputDefinitions:
+    parameters:
+      dvc_hash:
+        defaultValue: unknown
+        isOptional: true
+        parameterType: STRING
+      git_commit:
+        defaultValue: unknown
+        isOptional: true
+        parameterType: STRING
+      run_tuning_grid:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.8.0
+---
+platforms:
+  kubernetes:
+    deploymentSpec:
+      executors:
+        exec-evaluate:
+          secretAsEnv:
+          - keyToEnv:
+            - envVar: MLFLOW_TRACKING_URI
+              secretKey: MLFLOW_TRACKING_URI
+            - envVar: MLFLOW_TRACKING_USERNAME
+              secretKey: MLFLOW_TRACKING_USERNAME
+            - envVar: MLFLOW_TRACKING_PASSWORD
+              secretKey: MLFLOW_TRACKING_PASSWORD
+            secretName: dagshub-credentials
+        exec-preprocess:
+          secretAsEnv:
+          - keyToEnv:
+            - envVar: MLFLOW_TRACKING_URI
+              secretKey: MLFLOW_TRACKING_URI
+            - envVar: MLFLOW_TRACKING_USERNAME
+              secretKey: MLFLOW_TRACKING_USERNAME
+            - envVar: MLFLOW_TRACKING_PASSWORD
+              secretKey: MLFLOW_TRACKING_PASSWORD
+            secretName: dagshub-credentials
+        exec-train:
+          secretAsEnv:
+          - keyToEnv:
+            - envVar: MLFLOW_TRACKING_URI
+              secretKey: MLFLOW_TRACKING_URI
+            - envVar: MLFLOW_TRACKING_USERNAME
+              secretKey: MLFLOW_TRACKING_USERNAME
+            - envVar: MLFLOW_TRACKING_PASSWORD
+              secretKey: MLFLOW_TRACKING_PASSWORD
+            secretName: dagshub-credentials

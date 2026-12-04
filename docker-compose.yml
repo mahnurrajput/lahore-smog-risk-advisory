@@ -1,0 +1,22 @@
+# Local stack. Start with:  docker compose up --build
+# airflow: Airflow 2.9.3 in standalone mode (UI at http://localhost:8080).
+#          The admin password is printed in the logs: docker compose logs airflow | grep password
+# (api, prometheus and grafana are added in Module 8.3.)
+services:
+  airflow:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.airflow
+    command: standalone
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: .env          # OPENAQ_API_KEY, MLFLOW_* (never committed)
+        required: false
+    environment:
+      APP_ENV: dev
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      PROJECT_DIR: /opt/airflow/project
+    volumes:
+      - ./pipelines/airflow/dags:/opt/airflow/dags
+      - .:/opt/airflow/project

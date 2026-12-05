@@ -7,12 +7,16 @@ Run from the repo root:
     gunicorn "src.serving.app:create_app()"            # in Docker (Module 8.3)
 """
 
+import math
+
 import pandas as pd
 from flask import Flask, jsonify, request
 from mlflow import MlflowClient
+from werkzeug.exceptions import HTTPException
 
 from src.advisory.advisory_mapper import build_advisory, load_thresholds
 from src.data.ingest_weather import load_config
+from src.data.validate import RANGES
 from src.models.train import load_mlflow_env
 from src.serving.model_loader import load_champion
 
@@ -30,6 +34,56 @@ def load_model():
         "metrics": {"avg_macro_f1": metrics.get("avg_macro_f1")},
     }
     return model, info
+
+
+# The same limits as data validation, plus the features that are not in the raw data
+PM25_HISTORY = ["pm25_lag_1h", "pm25_lag_3h", "pm25_lag_24h", "pm25_roll_mean_3h", "pm25_roll_mean_24h"]
+FEATURE_RANGES = {
+    **RANGES,
+    **{name: RANGES["pm25"] for name in PM25_HISTORY},
+    "hour_of_day": (0, 23),
+    "day_of_week": (0, 6),
+    "month": (1, 12),
+}
+
+
+class InvalidInput(ValueError):
+    """The request is wrong (HTTP 400). The message is returned to the caller."""
+
+
+def check_fields(data, expected, where):
+    """data must be a JSON object with exactly the expected fields."""
+    if not isinstance(data, dict):
+        raise InvalidInput(f"{where} must be a JSON object")
+    missing = sorted(set(expected) - set(data))
+    extra = sorted(set(data) - set(expected))
+    if missing:
+        raise InvalidInput(f"missing fields in {where}: {', '.join(missing)}")
+    if extra:
+        raise InvalidInput(f"unknown fields in {where}: {', '.join(extra)}")
+
+
+def validate_request(body, cfg):
+    """Raise InvalidInput if the body does not follow the API contract."""
+    check_fields(body, ["station_id", "timestamp", "features"], "body")
+    check_fields(body["features"], cfg["features"], "features")
+
+    if type(body["station_id"]) is not int:  # "type is", so that true/false is refused
+        raise InvalidInput("station_id must be an integer")
+
+    try:
+        timestamp = pd.Timestamp(body["timestamp"]) if isinstance(body["timestamp"], str) else None
+    except ValueError:
+        timestamp = None
+    if timestamp is None or pd.isna(timestamp) or timestamp.tzinfo is None:
+        raise InvalidInput("timestamp must be a UTC time such as 2026-11-12T09:00:00Z")
+
+    for name, value in body["features"].items():
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise InvalidInput(f"{name} must be a number")
+        low, high = FEATURE_RANGES.get(name, (None, None))
+        if (low is not None and value < low) or (high is not None and value > high):
+            raise InvalidInput(f"{name} is out of range")
 
 
 def utc_text(timestamp):
@@ -82,8 +136,24 @@ def create_app(model=None, info=None):
 
     @app.post("/predict")
     def predict():
-        body = request.get_json()
+        body = request.get_json(silent=True)  # None if it is not valid JSON
+        if body is None:
+            raise InvalidInput("body must be valid JSON sent as application/json")
+        validate_request(body, cfg)
         return jsonify(predict_response(model, info["model_version"], body, cfg, thresholds))
+
+    @app.errorhandler(InvalidInput)
+    def invalid_input(error):
+        return jsonify({"error": str(error)}), 400
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):  # 404, 405, ...
+        return jsonify({"error": error.description}), error.code
+
+    @app.errorhandler(Exception)
+    def unexpected_error(error):
+        app.logger.exception("Unexpected error")  # the trace goes to the log only
+        return jsonify({"error": "internal server error"}), 500
 
     return app
 

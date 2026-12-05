@@ -7,10 +7,13 @@ Run from the repo root:
     gunicorn "src.serving.app:create_app()"            # in Docker (Module 8.3)
 """
 
+import logging
 import math
+import time
+import traceback
 
 import pandas as pd
-from flask import Flask, jsonify, request
+from flask import Flask, g, jsonify, request
 from mlflow import MlflowClient
 from werkzeug.exceptions import HTTPException
 
@@ -125,6 +128,21 @@ def create_app(model=None, info=None):
     cfg = load_config()
     thresholds = load_thresholds()
     app = Flask(__name__)
+    app.logger.setLevel(logging.INFO)
+
+    @app.before_request
+    def start_timer():
+        g.start = time.perf_counter()
+
+    @app.after_request
+    def log_request(response):
+        # Never log the body, features or any other input value
+        app.logger.info(
+            "request method=%s path=%s status=%d model_version=%s latency_ms=%.1f",
+            request.method, request.path, response.status_code, info["model_version"],
+            (time.perf_counter() - g.start) * 1000,
+        )
+        return response
 
     @app.get("/health")
     def health():
@@ -152,7 +170,9 @@ def create_app(model=None, info=None):
 
     @app.errorhandler(Exception)
     def unexpected_error(error):
-        app.logger.exception("Unexpected error")  # the trace goes to the log only
+        # Type and code location only: an error message can contain input values
+        app.logger.error("Unexpected error %s\n%s", type(error).__name__,
+                         "".join(traceback.format_tb(error.__traceback__)))
         return jsonify({"error": "internal server error"}), 500
 
     return app

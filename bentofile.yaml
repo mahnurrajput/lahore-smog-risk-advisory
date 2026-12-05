@@ -1,0 +1,14 @@
+# BentoML build (Module 8.4):  bentoml build
+# Secrets are not in the bento: pass the MLFLOW_* values when the container runs.
+service: "src.serving.bentoml_service:SmogRiskService"
+name: lahore-smog-risk
+include:
+  - "src/**/*.py"
+  - "configs/*.yaml"
+python:
+  requirements_txt: "requirements.txt"
+  # Versions are already pinned there. A lock made on Windows does not install in the Linux image
+  lock_packages: false
+docker:
+  python_version: "3.11"
+  dockerfile_template: "docker/bentoml.Dockerfile.j2"

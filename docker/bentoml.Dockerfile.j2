@@ -1,0 +1,14 @@
+{# Used by bentofile.yaml (Module 8.4). BentoML 1.3.5 installs uv with the latest installer
+   script, which no longer puts uv where BentoML expects it, so the build fails. This block is
+   the same base image setup, with a pinned uv installed by pip instead. #}
+{% extends bento_base_template %}
+{% block SETUP_BENTO_BASE_IMAGE %}
+FROM {{ __base_image__ }} as base-container
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONIOENCODING=UTF-8 PYTHONUNBUFFERED=1
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -y && \
+    apt-get install -q -y --no-install-recommends ca-certificates bash build-essential curl
+ENV UV_SYSTEM_PYTHON=1
+RUN pip install --no-cache-dir uv==0.4.30
+{% endblock %}

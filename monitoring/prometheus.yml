@@ -1,0 +1,10 @@
+# Prometheus scrapes the API inside the Compose network.
+# The API's /metrics endpoint is added in Module 10.1; until then this target is DOWN.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: smog-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:5000"]

@@ -1,11 +1,25 @@
 name: Deploy
 
-# Runs only after CI finishes on main. The image is built from the exact commit CI tested.
+# Two ways to run it:
+#  1. Automatically after CI finishes on main: build the image, then deploy it.
+#  2. By hand (Actions > Deploy > Run workflow): deploy an existing image.
+#       image_tag "latest"        -> roll out the newest image and restart so it loads the current @champion
+#       image_tag a commit hash   -> roll back to that earlier image
+#
+# The deploy jobs use the GitHub Environment "production". When that environment has required
+# reviewers (Settings > Environments), the jobs pause until a reviewer approves. With no reviewers
+# they run straight away.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag in ECR: "latest" to roll out, or an older commit hash to roll back'
+        required: true
+        default: latest
 
 permissions:
   contents: read
@@ -42,3 +56,47 @@ jobs:
           docker build -f docker/Dockerfile.api -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
           docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
+
+  # Deploys the image that was just pushed (it waits for approval if "production" has reviewers).
+  # The job fails if the new task does not become healthy (for example no @champion).
+  deploy:
+    name: Deploy to ECS
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Deploy the new image
+        env:
+          TAG: ${{ github.event.workflow_run.head_sha }}
+        run: bash aws/deploy-image.sh "$TAG"
+
+  # Manual rollout or rollback, with the same approval rule.
+  manual-deploy:
+    name: Manual rollout or rollback
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      # The tag goes through an environment variable, never straight into the shell command
+      - name: Deploy the chosen image
+        env:
+          TAG: ${{ inputs.image_tag }}
+        run: bash aws/deploy-image.sh "$TAG"

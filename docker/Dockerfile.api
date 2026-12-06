@@ -1,0 +1,26 @@
+# Image for the Flask API (Module 8.3).
+# The model is not baked in: at start-up the app loads models:/lahore-smog-risk@champion
+# from DagsHub MLflow, using the MLFLOW_* env vars given at run time.
+#
+#   docker build -f docker/Dockerfile.api -t lahore-smog-api:0.1 .
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Only code and configs (no data, no .env)
+COPY configs/ configs/
+COPY src/ src/
+
+RUN useradd --create-home appuser
+USER appuser
+
+# Set to dev by docker-compose.yml
+ENV APP_ENV=prod
+
+EXPOSE 5000
+
+# --timeout 120: loading the model from DagsHub at start-up can take longer than the 30 s default
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--timeout", "120", "src.serving.app:create_app()"]

@@ -12,6 +12,8 @@ permissions:
 
 env:
   ECR_REPOSITORY: lahore-smog-api
+  ECS_CLUSTER: lahore-smog-cluster
+  ECS_SERVICE: lahore-smog-api
 
 jobs:
   build-and-push:
@@ -42,3 +44,26 @@ jobs:
           docker build -f docker/Dockerfile.api -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
           docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
+
+  # Waits for a reviewer to approve (GitHub Environment "production"), then restarts the ECS
+  # service. The task definition uses the :latest tag, so the new tasks pull the image pushed above.
+  deploy:
+    name: Deploy to ECS (needs approval)
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Roll out the new image
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
+            --force-new-deployment --query 'service.deployments[0].rolloutState' --output text
+
+      # Fails the job if the new task does not become healthy (for example no @champion model)
+      - name: Wait until the service is stable
+        run: aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"

@@ -168,6 +168,11 @@ def create_app(model=None, info=None):
     def health():
         return jsonify({"status": "ok"})
 
+    @app.get("/metrics")
+    def prometheus_metrics():
+        body, content_type = metrics.render()
+        return body, 200, {"Content-Type": content_type}
+
     @app.get("/model-info")
     def model_info():
         return jsonify(info)

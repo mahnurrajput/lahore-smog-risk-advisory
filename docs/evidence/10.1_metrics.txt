@@ -1,0 +1,23 @@
+# 10.1 Prometheus metrics - 2026-12-07 01:43
+# Requests sent: /health x2, /model-info, POST /predict with missing fields, POST /predict with invalid JSON, GET /nope
+
+$ curl localhost:5000/metrics | grep -E '^(requests_total|errors_total|invalid_requests_total|request_latency_seconds_(count|sum))'
+requests_total{method="GET",model_version="1",path="/health",status="200"} 2.0
+requests_total{method="GET",model_version="1",path="/model-info",status="200"} 1.0
+requests_total{method="POST",model_version="1",path="/predict",status="400"} 2.0
+requests_total{method="GET",model_version="1",path="unmatched",status="404"} 1.0
+invalid_requests_total{model_version="1"} 2.0
+request_latency_seconds_count{model_version="1",path="/health"} 2.0
+request_latency_seconds_sum{model_version="1",path="/health"} 0.0001238210006704321
+request_latency_seconds_count{model_version="1",path="/model-info"} 1.0
+request_latency_seconds_sum{model_version="1",path="/model-info"} 6.641100026172353e-05
+request_latency_seconds_count{model_version="1",path="/predict"} 2.0
+request_latency_seconds_sum{model_version="1",path="/predict"} 0.0002855099992302712
+request_latency_seconds_count{model_version="1",path="unmatched"} 1.0
+request_latency_seconds_sum{model_version="1",path="unmatched"} 6.29700007266365e-05
+
+$ curl localhost:9090/api/v1/targets   (Prometheus)
+smog-api up http://api:5000/metrics
+
+$ curl 'localhost:9090/api/v1/query?query=sum(requests_total)by(model_version)'
+[{'metric': {'model_version': '1'}, 'value': [1796589780.695, '6']}]

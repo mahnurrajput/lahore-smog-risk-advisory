@@ -1,0 +1,44 @@
+# Alert: more than 5% of API requests fail with a server error (HTTP 5xx) for 5 minutes.
+# Invalid input (HTTP 400) is the caller's mistake and is not counted here.
+# With no traffic, or no errors yet, the query returns nothing and the alert stays Normal.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: smog-api
+    folder: Smog API
+    interval: 1m
+    rules:
+      - uid: smog-api-error-rate
+        title: API error rate above 5%
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(rate(errors_total[5m])) / sum(rate(requests_total[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0.05]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: More than 5% of API requests returned a server error for 5 minutes.
+        labels:
+          severity: critical

@@ -22,6 +22,7 @@ from src.advisory.advisory_mapper import build_advisory, load_thresholds
 from src.data.ingest_weather import load_config
 from src.data.validate import RANGES
 from src.models.train import load_mlflow_env
+from src.monitoring import metrics
 from src.serving.model_loader import load_champion
 
 
@@ -151,6 +152,10 @@ def create_app(model=None, info=None):
 
     @app.after_request
     def log_request(response):
+        if request.path != "/metrics":  # Prometheus scrapes are not API traffic
+            route = request.url_rule.rule if request.url_rule else "unmatched"
+            metrics.record_request(request.method, route, response.status_code,
+                                   time.perf_counter() - g.start, info["model_version"])
         # Never log the body, features or any other input value
         app.logger.info(
             "request method=%s path=%s status=%d model_version=%s latency_ms=%.1f",
@@ -177,6 +182,7 @@ def create_app(model=None, info=None):
 
     @app.errorhandler(InvalidInput)
     def invalid_input(error):
+        metrics.record_invalid(info["model_version"])
         return jsonify({"error": str(error)}), 400
 
     @app.errorhandler(HTTPException)

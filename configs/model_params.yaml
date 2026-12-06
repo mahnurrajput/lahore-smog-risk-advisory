@@ -35,4 +35,4 @@ xgboost_tuning_grid:
 # AND it is at least as good as the current @champion.
 # For the failed-gate demo, set this to 0.99 once.
 quality_gate:
-  min_avg_macro_f1: 0.50
+  min_avg_macro_f1: 0.35

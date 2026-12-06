@@ -1,0 +1,16 @@
+Module 8.5 - deploy through the Deploy workflow (ap-southeast-2)
+Checked on 2026-12-06. <PUBLIC_IP> is the task's public IP, hidden because the repository is public.
+
+Deploy workflow run #3 (triggered by the CI run on main, commit 4ca11fb): green
+  Build and push image to ECR   success
+  Deploy to ECS                 success (aws/deploy-image.sh, then "wait services-stable")
+  Manual rollout or rollback    skipped (only runs from "Run workflow")
+
+ECS service lahore-smog-api: task definition lahore-smog-api:1 -> lahore-smog-api:2
+  new task started by the workflow: Running
+  old task: Stopped
+
+The production environment has no required reviewers, so the deploy ran without a pause.
+
+$ curl.exe http://<PUBLIC_IP>:5000/health
+{"status":"ok"}

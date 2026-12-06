@@ -1,0 +1,21 @@
+Module 9.2 - the API running on AWS ECS Fargate (ap-southeast-2)
+Tested on 2026-12-06. <PUBLIC_IP> is the task's public IP, hidden because the repository is public.
+
+Service:  lahore-smog-api in cluster lahore-smog-cluster, 1 of 1 tasks running (Fargate, 0.25 vCPU, 1 GiB)
+Image:    ECR repository lahore-smog-api, tag latest (pushed by the Deploy workflow)
+
+$ curl http://<PUBLIC_IP>:5000/health
+{"status":"ok"}
+HTTP 200
+
+$ curl http://<PUBLIC_IP>:5000/model-info
+{"metrics":{"avg_macro_f1":0.44931033517601043},"model_name":"lahore-smog-risk","model_version":"1","run_id":"23cf5acbd4694dc1a9dc73d9ac6c4caf"}
+HTTP 200
+
+$ curl -H "Content-Type: application/json" -d @request.json http://<PUBLIC_IP>:5000/predict     (the example request from Section 5 of the plan)
+{"advisory":"3 PM-5 AM: Hazardous - stay indoors. This is not medical advice.","forecasts":[{"confidence":0.95,"end":"2026-11-12T14:00:00Z","risk_category":"Hazardous","start":"2026-11-12T10:00:00Z","window":"0-5h"},{"confidence":0.94,"end":"2026-11-12T19:00:00Z","risk_category":"Hazardous","start":"2026-11-12T15:00:00Z","window":"5-10h"},{"confidence":0.96,"end":"2026-11-13T00:00:00Z","risk_category":"Hazardous","start":"2026-11-12T20:00:00Z","window":"10-15h"}],"model_version":"1","station_id":4527035}
+HTTP 200
+
+$ curl -H "Content-Type: application/json" -d '{"station_id":1}' http://<PUBLIC_IP>:5000/predict     (invalid request)
+{"error":"missing fields in body: features, timestamp"}
+HTTP 400

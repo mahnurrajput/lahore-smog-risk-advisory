@@ -14,6 +14,8 @@ docker build -f docker/Dockerfile.api -t lahore-smog-api:0.1 .
 
 # 2. Copy the image into Minikube (the Deployment uses imagePullPolicy: Never)
 minikube image load lahore-smog-api:0.1
+#    On Windows this can fail with "replace a Win drive letter to a volume name".
+#    Workaround: docker save -o smog-api.tar lahore-smog-api:0.1 && minikube image load smog-api.tar
 
 # 3. Put the DagsHub credentials in a K8s Secret (values come from your .env, never from Git).
 #    Only the three MLFLOW_* values go in, not the AWS or OpenAQ keys.

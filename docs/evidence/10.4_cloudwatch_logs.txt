@@ -1,0 +1,21 @@
+Module 10.4 - ECS logs in CloudWatch (ap-southeast-2)
+Checked on 2026-12-07. Screenshot: docs/evidence/10.4_cloudwatch_logs.png
+
+Log group:  /ecs/lahore-smog-api (kept for 7 days)
+Log stream: ecs/lahore-smog-api/<task id>, first task (task definition lahore-smog-api:1)
+
+What the stream shows, in time order (UTC):
+  14:42:24  gunicorn starts, one worker
+  14:43:00  "APP_ENV=prod model_version=1": the @champion model is loaded
+  14:52:29  GET  /health       status=200 model_version=1 latency_ms=0.2
+  14:52:29  GET  /model-info   status=200 model_version=1 latency_ms=0.1
+  14:52:54  POST /predict      status=200 model_version=1 latency_ms=105.6
+  14:52:54  POST /predict      status=400 model_version=1 latency_ms=0.2   (invalid request)
+  17:46:15  "Handling signal: term", worker exits, "Shutting down: Master"
+            (the old task is stopped when the Deploy workflow replaced it with revision :2)
+
+What this confirms:
+  - Container output (gunicorn and the Flask app) reaches CloudWatch, with no extra setup.
+  - Each request line has the method, path, status code, model version and latency.
+  - No request body, feature value or IP address is logged.
+  - The log also shows when a task starts, which model it loaded and when it was stopped.

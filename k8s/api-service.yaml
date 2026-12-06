@@ -1,0 +1,14 @@
+# Exposes the API pods inside Minikube (Module 9.3).
+# NodePort: reach it from the laptop with `minikube service smog-api --url`.
+# The Service spreads requests over all pods that pass the readiness probe.
+apiVersion: v1
+kind: Service
+metadata:
+  name: smog-api
+spec:
+  type: NodePort
+  selector:
+    app: smog-api
+  ports:
+    - port: 5000
+      targetPort: 5000

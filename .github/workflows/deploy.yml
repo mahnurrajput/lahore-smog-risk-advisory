@@ -1,19 +1,27 @@
 name: Deploy
 
-# Runs only after CI finishes on main. The image is built from the exact commit CI tested.
+# Two ways to run it:
+#  1. Automatically after CI finishes on main: build the image, then deploy it after approval.
+#  2. By hand (Actions > Deploy > Run workflow): deploy an existing image after approval.
+#       image_tag "latest"        -> roll out the newest image and restart so it loads the current @champion
+#       image_tag a commit hash   -> roll back to that earlier image
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag in ECR: "latest" to roll out, or an older commit hash to roll back'
+        required: true
+        default: latest
 
 permissions:
   contents: read
 
 env:
   ECR_REPOSITORY: lahore-smog-api
-  ECS_CLUSTER: lahore-smog-cluster
-  ECS_SERVICE: lahore-smog-api
 
 jobs:
   build-and-push:
@@ -45,25 +53,46 @@ jobs:
           docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
 
-  # Waits for a reviewer to approve (GitHub Environment "production"), then restarts the ECS
-  # service. The task definition uses the :latest tag, so the new tasks pull the image pushed above.
+  # Waits for a reviewer to approve (GitHub Environment "production"), then deploys the image that
+  # was just pushed. The job fails if the new task does not become healthy (for example no @champion).
   deploy:
     name: Deploy to ECS (needs approval)
     needs: build-and-push
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
-      - name: Roll out the new image
-        run: |
-          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
-            --force-new-deployment --query 'service.deployments[0].rolloutState' --output text
+      - name: Deploy the new image
+        env:
+          TAG: ${{ github.event.workflow_run.head_sha }}
+        run: bash aws/deploy-image.sh "$TAG"
 
-      # Fails the job if the new task does not become healthy (for example no @champion model)
-      - name: Wait until the service is stable
-        run: aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+  # Manual rollout or rollback. It also waits for approval.
+  manual-deploy:
+    name: Manual rollout or rollback (needs approval)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      # The tag goes through an environment variable, never straight into the shell command
+      - name: Deploy the chosen image
+        env:
+          TAG: ${{ inputs.image_tag }}
+        run: bash aws/deploy-image.sh "$TAG"

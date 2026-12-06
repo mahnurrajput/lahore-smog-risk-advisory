@@ -65,6 +65,74 @@ python -m src.data.validate                     # validates the merged dataset
 python -m pytest tests/                         # runs the test suite
 ```
 
+## API
+
+Start the Flask API from the repository root. It loads the `@champion` model at start-up, so the `MLFLOW_*` values must be set in `.env`.
+
+```bash
+python -m src.serving.app          # http://localhost:5000
+```
+
+Save this request as `request.json`. All 23 features are required and times are in UTC.
+
+```json
+{
+  "station_id": 4527035,
+  "timestamp": "2026-11-12T09:00:00Z",
+  "features": {
+    "pm1": 120.3, "pm25": 182.4, "particle_count_03": 5400,
+    "station_temp": 17.2, "station_rh": 78.0,
+    "temperature_2m": 16.8, "relative_humidity_2m": 80.0, "dew_point_2m": 13.1,
+    "precipitation": 0.0, "wind_speed_10m": 4.1, "wind_dir_sin": -0.77, "wind_dir_cos": 0.64,
+    "surface_pressure": 993.2, "cloud_cover": 20, "boundary_layer_height": 310,
+    "pm25_lag_1h": 175.0, "pm25_lag_3h": 160.2, "pm25_lag_24h": 140.8,
+    "pm25_roll_mean_3h": 170.1, "pm25_roll_mean_24h": 150.3,
+    "hour_of_day": 9, "day_of_week": 3, "month": 11
+  }
+}
+```
+
+Call the endpoints:
+
+```bash
+curl http://localhost:5000/health
+curl http://localhost:5000/model-info
+curl -X POST http://localhost:5000/predict -H "Content-Type: application/json" -d @request.json
+```
+
+In PowerShell, use `curl.exe` instead of `curl`, and quote the file name: `-d "@request.json"`.
+
+Example responses (the values are illustrative):
+
+`GET /health`
+
+```json
+{"status": "ok"}
+```
+
+`GET /model-info`
+
+```json
+{"model_name": "lahore-smog-risk", "model_version": "3", "run_id": "...", "metrics": {"avg_macro_f1": 0.62}}
+```
+
+`POST /predict`
+
+```json
+{
+  "station_id": 4527035,
+  "model_version": "3",
+  "forecasts": [
+    {"window": "0-5h",   "start": "2026-11-12T10:00:00Z", "end": "2026-11-12T14:00:00Z", "risk_category": "Unhealthy", "confidence": 0.71},
+    {"window": "5-10h",  "start": "2026-11-12T15:00:00Z", "end": "2026-11-12T19:00:00Z", "risk_category": "Hazardous", "confidence": 0.64},
+    {"window": "10-15h", "start": "2026-11-12T20:00:00Z", "end": "2026-11-13T00:00:00Z", "risk_category": "Hazardous", "confidence": 0.58}
+  ],
+  "advisory": "3–7 PM: Unhealthy — limit outdoor activity. 8 PM–5 AM: Hazardous — stay indoors. This is not medical advice."
+}
+```
+
+Errors always have the body `{"error": "<message>"}`. Invalid input (bad JSON, missing or extra fields, wrong types, out-of-range values) returns `400`, for example `{"error": "missing fields in features: pm1"}`. An unexpected server error returns `500`.
+
 ## Data versioning (DVC)
 
 Data is versioned with DVC. Git stores only small pointer files (`data/raw.dvc`, `dvc.lock`); the data itself lives in two remotes: `origin` (DagsHub, default) and `s3` (AWS S3).

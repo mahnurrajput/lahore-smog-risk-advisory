@@ -1,0 +1,16 @@
+# 10.5 Ground-truth tracking - 2026-12-06 21:46 UTC
+# BACKTEST demo: data/predictions/predictions.csv holds champion v1 predictions for 2026-11-01..11-15 made from the stored
+# features (the live online store has no fresh data). Actuals come from data/interim/merged.parquet. Scored as of the end of the data.
+# MLflow went to a throwaway local store (file:/tmp/mlruns), not to the shared DagsHub 'monitoring' experiment.
+
+$ python -m src.monitoring.ground_truth --now 2026-11-15T03:00:00Z
+Scored 2322 predictions (0 still pending), model version(s) 1, window 2026-11-08T03:00:00Z to 2026-11-15T03:00:00Z
+  risk_0_5h: macro-F1 0.523, accuracy 0.830
+  risk_5_10h: macro-F1 0.395, accuracy 0.793
+  risk_10_15h: macro-F1 0.407, accuracy 0.791
+avg macro-F1 0.442, avg accuracy 0.805 -> data/monitoring/performance.csv
+Logged to the MLflow experiment 'monitoring'
+
+$ cat data/monitoring/performance.csv
+computed_at,window_start,window_end,n_scored,n_pending,model_versions,macro_f1_risk_0_5h,macro_f1_risk_5_10h,macro_f1_risk_10_15h,accuracy_risk_0_5h,accuracy_risk_5_10h,accuracy_risk_10_15h,avg_macro_f1,avg_accuracy
+2026-11-15T03:00:00Z,2026-11-08T03:00:00Z,2026-11-15T03:00:00Z,2322,0,1,0.5232242307580433,0.3954971967111971,0.4068987905610836,0.830318690783807,0.7932816537467701,0.7911283376399656,0.44187340601010794,0.8049095607235142

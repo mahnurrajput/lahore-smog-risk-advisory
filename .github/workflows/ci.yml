@@ -36,6 +36,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Dockerfile.ml for now; switch to Dockerfile.api once Module 8.3 is merged
       - name: Build image
-        run: docker build -f docker/Dockerfile.ml -t lahore-smog-ml:ci .
+        run: docker build -f docker/Dockerfile.api -t lahore-smog-api:ci .

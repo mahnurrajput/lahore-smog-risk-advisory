@@ -9,6 +9,7 @@ Run from the repo root:
 
 import logging
 import math
+import os
 import time
 import traceback
 
@@ -48,6 +49,18 @@ FEATURE_RANGES = {
     "day_of_week": (0, 6),
     "month": (1, 12),
 }
+
+
+# APP_ENV: "dev" (Docker Compose) logs more detail; "prod" (default, ECS) logs less
+LOG_LEVELS = {"dev": logging.DEBUG, "prod": logging.INFO}
+
+
+def app_env():
+    """"dev" or "prod", from the APP_ENV env var. Empty means prod."""
+    env = os.environ.get("APP_ENV") or "prod"
+    if env not in LOG_LEVELS:
+        raise ValueError("APP_ENV must be dev or prod")
+    return env
 
 
 class InvalidInput(ValueError):
@@ -128,7 +141,9 @@ def create_app(model=None, info=None):
     cfg = load_config()
     thresholds = load_thresholds()
     app = Flask(__name__)
-    app.logger.setLevel(logging.INFO)
+    env = app_env()
+    app.logger.setLevel(LOG_LEVELS[env])
+    app.logger.info("APP_ENV=%s model_version=%s", env, info["model_version"])
 
     @app.before_request
     def start_timer():

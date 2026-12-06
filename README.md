@@ -133,6 +133,27 @@ Example responses (the values are illustrative):
 
 Errors always have the body `{"error": "<message>"}`. Invalid input (bad JSON, missing or extra fields, wrong types, out-of-range values) returns `400`, for example `{"error": "missing fields in features: pm1"}`. An unexpected server error returns `500`.
 
+## Run with Docker
+
+The API runs with gunicorn in Docker (`docker/Dockerfile.api`). Docker Compose also starts Prometheus and Grafana. Install Docker with Compose, then from the repository root:
+
+```bash
+cp .env.example .env                  # then fill in the MLFLOW_* values
+docker compose up --build api prometheus grafana
+curl http://localhost:5000/health     # PowerShell: curl.exe
+docker compose down
+```
+
+| Service | Address |
+|---|---|
+| API | http://localhost:5000 |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 (first login `admin` / `admin`) |
+
+- The API needs an approved `@champion` model. Without one, the `api` container stops at start-up; see `docker compose logs api`.
+- Prometheus shows the API target as down until the `/metrics` endpoint is added (Module 10.1).
+- `APP_ENV` is `dev` in Docker Compose (debug logging) and `prod` by default in the image. Request payloads are never logged.
+
 ## Data versioning (DVC)
 
 Data is versioned with DVC. Git stores only small pointer files (`data/raw.dvc`, `dvc.lock`); the data itself lives in two remotes: `origin` (DagsHub, default) and `s3` (AWS S3).

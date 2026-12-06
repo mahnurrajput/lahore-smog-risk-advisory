@@ -39,6 +39,8 @@ kfp-kubernetes==1.2.0     # Kubernetes Secret -> env vars in pipeline pods (Modu
 flask==3.0.3
 gunicorn==22.0.0
 bentoml==1.3.5
+# evidently pulls in litestar; newer litestar installs "multipart", which breaks bentoml's import
+litestar==2.12.1
 
 # Testing / linting
 pytest==8.3.3

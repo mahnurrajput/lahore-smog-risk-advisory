@@ -1,8 +1,37 @@
 # Local stack. Start with:  docker compose up --build
 # airflow: Airflow 2.9.3 in standalone mode (UI at http://localhost:8080).
 #          The admin password is printed in the logs: docker compose logs airflow | grep password
-# (api, prometheus and grafana are added in Module 8.3.)
+# api:        Flask API with gunicorn, http://localhost:5000
+# prometheus: http://localhost:9090
+# grafana:    http://localhost:3000 (first login admin / admin, then set a new password)
 services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    image: lahore-smog-api:0.1
+    ports:
+      - "5000:5000"
+    env_file:
+      - path: .env          # MLFLOW_* (never committed)
+        required: false
+    environment:
+      APP_ENV: dev
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+
   airflow:
     build:
       context: .
@@ -20,3 +49,6 @@ services:
     volumes:
       - ./pipelines/airflow/dags:/opt/airflow/dags
       - .:/opt/airflow/project
+
+volumes:
+  grafana-data:

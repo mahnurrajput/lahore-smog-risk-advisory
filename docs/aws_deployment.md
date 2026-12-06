@@ -42,7 +42,7 @@ At start-up the container loads `models:/lahore-smog-risk@champion` from DagsHub
 | Network | Security group `lahore-smog-api-sg` allows **only TCP 5000** from anywhere. No SSH, no other ports |
 | Secrets | The DagsHub login is in Secrets Manager and is read by the task at start. It is not in the image, the task definition or Git |
 | Task role | `ecsTaskExecutionRole` pulls the image, writes logs, and can read **only** `lahore-smog/dagshub-*` |
-| CI/CD user | `smog-deployer` (`aws/iam-policy.json`): push to one ECR repository, update ECS services, read one log group. No console login |
+| CI/CD user | `smog-deployer` (`aws/iam-policy.json`): push to one ECR repository, update ECS services, read one log group, read and write one S3 bucket (`docs/s3_storage.md`). No console login |
 | Inputs | The API checks every field and returns `400` for invalid requests. It does not log request values |
 | Authentication | **None.** Anyone who knows the IP can call the API. It only returns predictions and cannot change anything |
 

@@ -151,8 +151,29 @@ docker compose down
 | Grafana | http://localhost:3000 (first login `admin` / `admin`) |
 
 - The API needs an approved `@champion` model. Without one, the `api` container stops at start-up; see `docker compose logs api`.
-- Prometheus shows the API target as down until the `/metrics` endpoint is added (Module 10.1).
+- Prometheus scrapes the API's `/metrics` endpoint every 15 s; check http://localhost:9090/targets (see Metrics below).
 - `APP_ENV` is `dev` in Docker Compose (debug logging) and `prod` by default in the image. Request payloads are never logged.
+
+## Metrics (Prometheus)
+
+`GET /metrics` returns Prometheus metrics for the Flask API. Every metric has a `model_version` label.
+
+| Metric | Type | Counts |
+|---|---|---|
+| `requests_total` | Counter | All requests, by `method`, `path` and `status` |
+| `errors_total` | Counter | Server failures (HTTP 5xx), by `path` |
+| `invalid_requests_total` | Counter | Requests refused as invalid input (HTTP 400) |
+| `request_latency_seconds` | Histogram | Time to answer a request, by `path` |
+
+```bash
+curl http://localhost:5000/metrics                                                    # PowerShell: curl.exe
+curl "http://localhost:9090/api/v1/query?query=sum(requests_total)by(model_version)"  # through Prometheus
+```
+
+- `path` is the matched route (`/predict`), or `unmatched` for unknown URLs. Input values never appear in labels.
+- Scrapes of `/metrics` are not counted as API traffic.
+- The image runs one gunicorn worker, so the default registry is correct. With more workers, use `prometheus_client` multiprocess mode.
+- Evidence: `docs/evidence/10.1_metrics.txt`.
 
 ## Data versioning (DVC)
 

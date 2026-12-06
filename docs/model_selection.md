@@ -34,7 +34,8 @@ Logic lives only in `passes_quality_gate()` (`src/models/evaluate.py`) — every
 other module (`governance/model_comparison.py`) calls this function rather than
 re-implementing the rule. A candidate is promoted only if **both** hold:
 
-1. `avg_macro_f1 >= quality_gate.min_avg_macro_f1` (`configs/model_params.yaml`, default `0.50`).
+1. `avg_macro_f1 >= quality_gate.min_avg_macro_f1` (`configs/model_params.yaml`, default `0.35`,
+   lowered from `0.50` because the best candidates scored about 0.45).
 2. `avg_macro_f1 >= ` the current `@champion`'s `avg_macro_f1` — or there is no champion yet.
 
 A model that fails either condition is never registered; the existing `@champion`

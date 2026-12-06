@@ -154,3 +154,7 @@ feast:
 monitoring:
   window_days: 7                 # drift check and live accuracy use the last 7 days
   weekly_retrain_day: "Sunday"
+  drift_report: "data/monitoring/drift_report.html"   # Evidently report, overwritten on every check
+  drift_share_threshold: 0.5     # drift = at least this share of the checked features drifted
+  # Calendar features are left out: a 7-day window always looks different on month / day_of_week
+  drift_exclude_features: [hour_of_day, day_of_week, month]

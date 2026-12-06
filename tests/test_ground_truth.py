@@ -1,4 +1,4 @@
-"""Tests for src.monitoring.ground_truth (Module 10.5): finding ended predictions and comparing them."""
+"""Tests for src.monitoring.ground_truth (Module 10.5), on small made-up data."""
 
 import pandas as pd
 
@@ -73,3 +73,16 @@ def test_mixed_result_gives_partial_accuracy():
     row = ground_truth.score_predictions(preds, actual, CFG, NOW)
     assert row["n_scored"] == 4
     assert 0.0 < row["avg_accuracy"] <= 1.0
+
+
+def test_append_row_writes_header_once(tmp_path):
+    actual = merged(lambda i: 20.0)
+    row = ground_truth.score_predictions(predictions(0, [0, 1]), actual, CFG, NOW)
+    path = tmp_path / "monitoring" / "performance.csv"
+    ground_truth.append_row(row, path, LABELS)
+    ground_truth.append_row(row, path, LABELS)
+
+    saved = pd.read_csv(path)
+    assert list(saved.columns) == ground_truth.csv_columns(LABELS)
+    assert len(saved) == 2
+    assert saved["avg_macro_f1"].iloc[-1] == row["avg_macro_f1"]   # the column the DAG reads

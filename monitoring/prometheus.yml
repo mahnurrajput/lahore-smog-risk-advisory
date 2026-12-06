@@ -1,5 +1,6 @@
 # Prometheus scrapes the API inside the Compose network.
-# The API's /metrics endpoint is added in Module 10.1; until then this target is DOWN.
+# The API serves /metrics (Module 10.1): requests_total, errors_total, request_latency_seconds
+# and invalid_requests_total, each with a model_version label. Check http://localhost:9090/targets.
 global:
   scrape_interval: 15s
 

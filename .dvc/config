@@ -2,3 +2,6 @@
     remote = origin
 ['remote "origin"']
     url = https://dagshub.com/mahnurrajput/lahore-smog-risk-advisory.dvc
+['remote "s3"']
+    url = s3://lahore-smog-dvc-456/dvc
+    region = ap-southeast-2

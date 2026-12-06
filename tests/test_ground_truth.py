@@ -1,4 +1,4 @@
-"""Tests for src.monitoring.ground_truth (Module 10.5): finding the predictions whose windows have ended."""
+"""Tests for src.monitoring.ground_truth (Module 10.5): finding ended predictions and comparing them."""
 
 import pandas as pd
 
@@ -28,25 +28,48 @@ def predictions(code, hours, station=1, version="3"):
 NOW = START + pd.Timedelta(hours=71)
 
 
-def test_ended_prediction_is_scored_and_unfinished_one_is_pending():
+def test_perfect_forecast_scores_one():
+    actual = merged(lambda i: 20.0)                     # always Safe (0)
+    row = ground_truth.score_predictions(predictions(0, [0, 1, 2]), actual, CFG, NOW)
+    assert row["n_scored"] == 3
+    assert row["n_pending"] == 0
+    assert row["avg_accuracy"] == 1.0
+    assert row["model_versions"] == "3"
+
+
+def test_wrong_forecast_scores_zero():
+    actual = merged(lambda i: 20.0)                     # Safe, but we said Hazardous (3)
+    row = ground_truth.score_predictions(predictions(3, [0, 1, 2]), actual, CFG, NOW)
+    assert row["avg_accuracy"] == 0.0
+    assert row["avg_macro_f1"] == 0.0
+
+
+def test_prediction_with_unfinished_windows_is_pending_not_scored():
     actual = merged(lambda i: 20.0)                     # data ends at hour 71
-    scored, pending = ground_truth.find_scorable(predictions(0, [0, 60]), actual, CFG, NOW)
+    row = ground_truth.score_predictions(predictions(0, [0, 60]), actual, CFG, NOW)
     # hour 60 needs readings up to hour 75, which do not exist yet
-    assert len(scored) == 1
-    assert len(pending) == 1
-    assert scored["risk_0_5h_actual"].iloc[0] == 0      # Safe, from the real PM2.5
+    assert row["n_scored"] == 1
+    assert row["n_pending"] == 1
 
 
-def test_only_the_last_window_days_are_looked_at():
+def test_only_the_last_window_days_are_scored():
     actual = merged(lambda i: 20.0, hours=24 * 20)
     preds = predictions(0, [0, 24 * 13])                # day 0 and day 13
     now = START + pd.Timedelta(days=19)
-    scored, pending = ground_truth.find_scorable(preds, actual, CFG, now)
-    assert len(scored) == 1                             # day 0 is older than 7 days
-    assert pending.empty
+    row = ground_truth.score_predictions(preds, actual, CFG, now)
+    assert row["n_scored"] == 1                         # day 0 is older than 7 days
 
 
-def test_nothing_in_the_window_gives_empty_results():
+def test_nothing_scorable_returns_none():
     actual = merged(lambda i: 20.0)
-    scored, pending = ground_truth.find_scorable(predictions(0, []), actual, CFG, NOW)
-    assert scored.empty and pending.empty
+    assert ground_truth.score_predictions(predictions(0, [70]), actual, CFG, NOW) is None
+    assert ground_truth.score_predictions(predictions(0, []), actual, CFG, NOW) is None
+
+
+def test_mixed_result_gives_partial_accuracy():
+    # PM2.5 steps from Safe to Hazardous half way through the data
+    actual = merged(lambda i: 20.0 if i < 36 else 200.0)
+    preds = pd.concat([predictions(0, [0, 1]), predictions(3, [2, 3])], ignore_index=True)
+    row = ground_truth.score_predictions(preds, actual, CFG, NOW)
+    assert row["n_scored"] == 4
+    assert 0.0 < row["avg_accuracy"] <= 1.0

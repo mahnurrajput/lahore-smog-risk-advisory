@@ -22,6 +22,20 @@
           "value": "prod"
         }
       ],
+      "secrets": [
+        {
+          "name": "MLFLOW_TRACKING_URI",
+          "valueFrom": "arn:aws:secretsmanager:ap-southeast-2:ACCOUNT_ID:secret:lahore-smog/dagshub:MLFLOW_TRACKING_URI::"
+        },
+        {
+          "name": "MLFLOW_TRACKING_USERNAME",
+          "valueFrom": "arn:aws:secretsmanager:ap-southeast-2:ACCOUNT_ID:secret:lahore-smog/dagshub:MLFLOW_TRACKING_USERNAME::"
+        },
+        {
+          "name": "MLFLOW_TRACKING_PASSWORD",
+          "valueFrom": "arn:aws:secretsmanager:ap-southeast-2:ACCOUNT_ID:secret:lahore-smog/dagshub:MLFLOW_TRACKING_PASSWORD::"
+        }
+      ],
       "logConfiguration": {
         "logDriver": "awslogs",
         "options": {

@@ -1,0 +1,53 @@
+# 9.3 Kubernetes on Minikube - 2026-12-07 00:39
+$ minikube version
+minikube version: v1.39.0
+
+$ kubectl get nodes
+NAME       STATUS   ROLES           AGE     VERSION
+minikube   Ready    control-plane   9m35s   v1.37.0
+
+$ kubectl scale deployment/smog-api --replicas=3
+deployment.apps/smog-api scaled
+Waiting for deployment "smog-api" rollout to finish: 1 of 3 updated replicas are available...
+Waiting for deployment "smog-api" rollout to finish: 2 of 3 updated replicas are available...
+deployment "smog-api" successfully rolled out
+
+$ kubectl get pods -l app=smog-api
+NAME                        READY   STATUS    RESTARTS   AGE   IP           NODE       NOMINATED NODE   READINESS GATES
+smog-api-78cf7957dc-8fw7w   1/1     Running   0          47s   10.244.0.4   minikube   <none>           <none>
+smog-api-78cf7957dc-x2sw4   1/1     Running   0          21s   10.244.0.6   minikube   <none>           <none>
+smog-api-78cf7957dc-zqxdd   1/1     Running   0          21s   10.244.0.5   minikube   <none>           <none>
+
+$ kubectl get deployment,svc
+NAME                       READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/smog-api   3/3     3            3           6m32s
+
+NAME               TYPE       CLUSTER-IP       EXTERNAL-IP   PORT(S)          AGE
+service/smog-api   NodePort   10.111.161.142   <none>        5000:32089/TCP   6m32s
+
+$ kubectl delete pod smog-api-78cf7957dc-8fw7w
+pod "smog-api-78cf7957dc-8fw7w" deleted from default namespace
+
+$ kubectl get pods -l app=smog-api   (immediately after delete)
+NAME                        READY   STATUS              RESTARTS   AGE
+smog-api-78cf7957dc-8fw7w   1/1     Terminating         0          48s
+smog-api-78cf7957dc-9xsbt   0/1     ContainerCreating   0          0s
+smog-api-78cf7957dc-x2sw4   1/1     Running             0          22s
+smog-api-78cf7957dc-zqxdd   1/1     Running             0          22s
+Waiting for deployment "smog-api" rollout to finish: 2 of 3 updated replicas are available...
+Waiting for deployment "smog-api" rollout to finish: 2 of 3 updated replicas are available...
+deployment "smog-api" successfully rolled out
+
+$ kubectl get pods -l app=smog-api   (after replacement is Ready)
+NAME                        READY   STATUS    RESTARTS   AGE
+smog-api-78cf7957dc-9xsbt   1/1     Running   0          20s
+smog-api-78cf7957dc-x2sw4   1/1     Running   0          42s
+smog-api-78cf7957dc-zqxdd   1/1     Running   0          42s
+
+$ kubectl port-forward service/smog-api 18080:5000   (then curl through the Service)
+$ curl localhost:18080/health
+{"status":"ok"}
+
+$ curl localhost:18080/model-info
+{"metrics":{"avg_macro_f1":0.44931033517601043},"model_name":"lahore-smog-risk","model_version":"1","run_id":"23cf5acbd4694dc1a9dc73d9ac6c4caf"}
+

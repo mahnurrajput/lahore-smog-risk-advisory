@@ -1,0 +1,68 @@
+# Flask API on Minikube (Module 9.3). Same image as Docker Compose and ECS.
+#
+#   minikube image load lahore-smog-api:0.1
+#   kubectl create secret generic mlflow-credentials ...   (see docs/kubernetes.md)
+#   kubectl apply -f k8s/
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smog-api
+  labels:
+    app: smog-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: smog-api
+  template:
+    metadata:
+      labels:
+        app: smog-api
+    spec:
+      containers:
+        - name: api
+          image: lahore-smog-api:0.1
+          imagePullPolicy: Never      # the image is loaded into Minikube, not pulled from a registry
+          ports:
+            - containerPort: 5000
+          env:
+            - name: APP_ENV
+              value: prod
+            # DagsHub MLflow credentials come from the K8s Secret, never from this file
+            - name: MLFLOW_TRACKING_URI
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-credentials
+                  key: MLFLOW_TRACKING_URI
+            - name: MLFLOW_TRACKING_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-credentials
+                  key: MLFLOW_TRACKING_USERNAME
+            - name: MLFLOW_TRACKING_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-credentials
+                  key: MLFLOW_TRACKING_PASSWORD
+          # gunicorn only starts listening after the @champion model is loaded from DagsHub,
+          # so /health answers only when the pod can serve a prediction.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 90   # model loading can take a while; do not restart during it
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi

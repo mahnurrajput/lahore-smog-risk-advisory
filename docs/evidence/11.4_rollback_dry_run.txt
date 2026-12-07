@@ -1,0 +1,9 @@
+Module 11.4 - rollback.py --dry-run against the real DagsHub registry, 2026-12-07
+Registry state at the time: model "lahore-smog-risk" has ONE version (v1, avg_macro_f1 0.4493), @champion = v1.
+
+$ python -m governance.rollback --dry-run
+ERROR no version older than 1, nothing to roll back to
+exit code 1
+
+The tool refuses to move the alias when there is no earlier version, and changes nothing.
+A real rollback can only be shown after a second version has been promoted (see docs/governance.md).

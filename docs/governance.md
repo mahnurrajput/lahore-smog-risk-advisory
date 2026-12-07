@@ -63,5 +63,12 @@ Purpose: show that a model below the gate is not promoted.
 |---|---|
 | `model_comparison.py` and `rollback.py` | Done and unit-tested (`tests/test_governance.py`) |
 | Rollback against the real registry | Dry run done: `docs/evidence/11.4_rollback_dry_run.txt`. The registry has only one version, so a real rollback is **not yet demonstrated** |
-| Real rollback demo | Needs a second registered version (a candidate that beats the champion) |
-| Failed-gate demo with 0.99 | Procedure above. **Not yet run** on the shared DagsHub experiment |
+| Real rollback demo | **Done**: `docs/evidence/11.4_rollback.txt` (v2 to v1, tag `rolled_back_from=2`). The API still has to be restarted to load v1 |
+| Failed-gate demo | **Done** with a real candidate that scored below the champion (0.4282 against 0.4493): `docs/evidence/11.4_failed_gate.txt`. Nothing was registered and `@champion` stayed at v1. The 0.99 variant in section 4 has not been run on the shared experiment; a candidate below the champion shows the same behaviour |
+
+## 6. Known limitation of the gate (found during the rollback demo)
+
+`src/models/evaluate.py` compares a new model's score with the champion's **logged** score. If the data changed since the
+champion was trained, the two scores come from different test periods. On 2026-12-07 this promoted v2 (0.5264) over v1 (logged 0.4493),
+although on the same new test split v1 scores 0.5347 and v2 0.5264. `governance/model_comparison.py` scores both models on the same split
+and showed the difference. Suggested fix, to agree with the team: have the gate recompute the champion on the current test split.

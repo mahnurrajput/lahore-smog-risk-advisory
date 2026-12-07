@@ -1,0 +1,13 @@
+Module 11.1 - Trivy scan, local run on 2026-12-07 (Trivy 0.58.1)
+Flags used by the Security workflow: --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+
+1) requirements.txt / repository (fs scan)
+   without .trivyignore : exit 1  -> 36 HIGH/CRITICAL in mlflow, bentoml, feast, litestar, pyarrow
+   with    .trivyignore : exit 0
+2) Docker image lahore-smog-api:0.1 (image scan)
+   without .trivyignore : 60 HIGH/CRITICAL (7 OS packages, 53 Python), 0 secrets
+   with    .trivyignore : Total: 0 (HIGH: 0, CRITICAL: 0), exit 0
+3) Secrets in code and image: 0 found
+
+.trivyignore holds 56 accepted CVEs, each group with a written reason. A NEW HIGH/CRITICAL
+finding that has a fix is not in the list, so the build fails.

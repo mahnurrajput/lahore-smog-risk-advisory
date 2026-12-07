@@ -2,35 +2,124 @@
 #   python docs/diagrams/workflow_diagram.py docs/workflow_diagram.png
 import sys
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
 fig, ax = plt.subplots(figsize=(18, 10))
-ax.set_xlim(0, 172); ax.set_ylim(0, 94); ax.axis("off")
+ax.set_xlim(0, 172)
+ax.set_ylim(0, 94)
+ax.axis("off")
 INK, MUTED = "#1f2937", "#4b5563"
-CODE, MODEL, RUN = ("#eef6ff", "#2f7fc1"), ("#fff4e0", "#d07f00"), ("#edf7ee", "#2e8b57")
+CODE, MODEL, RUN = (
+    ("#eef6ff", "#2f7fc1"),
+    ("#fff4e0", "#d07f00"),
+    ("#edf7ee", "#2e8b57"),
+)
 STOP = ("#fdecec", "#c0392b")
 
+
 def lane(y, h, title, k, tx=3):
-    ax.add_patch(FancyBboxPatch((1, y), 170, h, boxstyle="round,pad=0,rounding_size=1.5", fc=k[0], ec="none", zorder=0))
-    ax.text(tx, y + h - 2.2, title, fontsize=12.5, fontweight="bold", color=k[1], va="center")
+    ax.add_patch(
+        FancyBboxPatch(
+            (1, y),
+            170,
+            h,
+            boxstyle="round,pad=0,rounding_size=1.5",
+            fc=k[0],
+            ec="none",
+            zorder=0,
+        )
+    )
+    ax.text(
+        tx,
+        y + h - 2.2,
+        title,
+        fontsize=12.5,
+        fontweight="bold",
+        color=k[1],
+        va="center",
+    )
+
 
 def box(cx, cy, title, sub, k, w=23, h=11):
-    ax.add_patch(FancyBboxPatch((cx - w / 2, cy - h / 2), w, h, boxstyle="round,pad=0,rounding_size=1",
-                                fc="white", ec=k[1], lw=1.8, zorder=3))
-    ax.text(cx, cy + 2.2, title, ha="center", va="center", fontsize=10.5, fontweight="bold", color=INK, zorder=4)
-    ax.text(cx, cy - 2.2, sub, ha="center", va="center", fontsize=8.4, color=MUTED, zorder=4, linespacing=1.2)
+    ax.add_patch(
+        FancyBboxPatch(
+            (cx - w / 2, cy - h / 2),
+            w,
+            h,
+            boxstyle="round,pad=0,rounding_size=1",
+            fc="white",
+            ec=k[1],
+            lw=1.8,
+            zorder=3,
+        )
+    )
+    ax.text(
+        cx,
+        cy + 2.2,
+        title,
+        ha="center",
+        va="center",
+        fontsize=10.5,
+        fontweight="bold",
+        color=INK,
+        zorder=4,
+    )
+    ax.text(
+        cx,
+        cy - 2.2,
+        sub,
+        ha="center",
+        va="center",
+        fontsize=8.4,
+        color=MUTED,
+        zorder=4,
+        linespacing=1.2,
+    )
+
 
 def arrow(p, q, c=MUTED, ls="-"):
-    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=15, lw=1.7, color=c, ls=ls,
-                                 shrinkA=0, shrinkB=0, zorder=5))
+    ax.add_patch(
+        FancyArrowPatch(
+            p,
+            q,
+            arrowstyle="-|>",
+            mutation_scale=15,
+            lw=1.7,
+            color=c,
+            ls=ls,
+            shrinkA=0,
+            shrinkB=0,
+            zorder=5,
+        )
+    )
+
 
 def tag(x, y, s, c=MUTED):
-    ax.text(x, y, s, ha="center", va="center", fontsize=8.6, style="italic", color=c, zorder=6,
-            bbox=dict(fc="white", ec="none", pad=1.5))
+    ax.text(
+        x,
+        y,
+        s,
+        ha="center",
+        va="center",
+        fontsize=8.6,
+        style="italic",
+        color=c,
+        zorder=6,
+        bbox=dict(fc="white", ec="none", pad=1.5),
+    )
 
-ax.text(1, 91, "Workflow: from a code push to deployment, monitoring and retraining", fontsize=18, fontweight="bold", color=INK)
+
+ax.text(
+    1,
+    91,
+    "Workflow: from a code push to deployment, monitoring and retraining",
+    fontsize=18,
+    fontweight="bold",
+    color=INK,
+)
 lane(64, 23, "A. Code change (GitHub Actions)", CODE)
 lane(20, 41, "B. Model update (Airflow + Kubeflow + MLflow)", MODEL)
 lane(1, 16, "C. Running system and monitoring", RUN, tx=19)
@@ -55,14 +144,30 @@ for a, b in zip(X, X[1:]):
     arrow((a + 11.5, 44), (b - 11.5, 44))
 tag(113, 46.2, "pass", "#2e8b57")
 box(X[3], 28, "Gate failed", "nothing registered\nchampion stays", STOP, h=10)
-arrow((X[3], 38.5), (X[3], 33), c=STOP[1]); tag(X[3] + 4, 35.8, "fail", STOP[1])
-box(X[4], 28, "Rollback (manual)", "rollback.py moves the\nalias to the old version", STOP, h=10)
+arrow((X[3], 38.5), (X[3], 33), c=STOP[1])
+tag(X[3] + 4, 35.8, "fail", STOP[1])
+box(
+    X[4],
+    28,
+    "Rollback (manual)",
+    "rollback.py moves the\nalias to the old version",
+    STOP,
+    h=10,
+)
 arrow((X[4], 33), (X[4], 38.5), c=STOP[1])
 arrow((X[5], 67.5), (X[5], 49.5))
 
 box(X[5], 8.5, "API serving", "/predict on ECS\nand Kubernetes", RUN, h=10)
 box(X[3], 8.5, "Monitor", "Prometheus, Grafana alert\nCloudWatch logs", RUN, w=27, h=10)
-box(X[1], 8.5, "Drift + ground truth", "Evidently, live macro-F1\nperformance.csv", RUN, w=27, h=10)
+box(
+    X[1],
+    8.5,
+    "Drift + ground truth",
+    "Evidently, live macro-F1\nperformance.csv",
+    RUN,
+    w=27,
+    h=10,
+)
 arrow((X[5], 38.5), (X[5], 13.5))
 arrow((X[5] - 11.5, 8.5), (X[3] + 13.5, 8.5))
 arrow((X[3] - 13.5, 8.5), (X[1] + 13.5, 8.5))

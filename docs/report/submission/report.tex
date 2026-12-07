@@ -221,7 +221,8 @@ between the team machine, DagsHub, GitHub and AWS. The numbers in the figure mat
   \item \textbf{Daily decision.} The \texttt{retraining\_dag} scores past predictions, runs the drift check and
         decides. If needed it versions the data (DVC) and starts a Kubeflow run.
   \item \textbf{Delivery.} A push runs CI and the Trivy scans. The Deploy workflow builds the image, pushes it
-        to ECR and waits for manual approval in the GitHub Environment \texttt{production}.
+        to ECR and deploys it to ECS through the GitHub Environment \texttt{production}. No required reviewer is
+        configured yet, so a green CI run on \texttt{main} deploys automatically.
   \item \textbf{Run on AWS.} ECS Fargate pulls the image from ECR. The DagsHub token comes from Secrets Manager.
   \item \textbf{Use.} A client sends \texttt{POST /predict} to the public IP of the ECS task and receives the
         three categories and the advisory text.
@@ -250,7 +251,7 @@ between the team machine, DagsHub, GitHub and AWS. The numbers in the figure mat
     Monitoring & Health, drift, accuracy &
       Prometheus and Grafana (alert), CloudWatch Logs, Evidently drift check, ground-truth tracking \\
     Delivery & CI/CD and security &
-      GitHub Actions: lint, tests, Docker build, Trivy scans, deploy to ECS after manual approval \\
+      GitHub Actions: lint, tests, Docker build, Trivy scans, automatic deploy to ECS \\
     \bottomrule
   \end{tabularx}
   \caption{Layers of the system and their implementation.}
@@ -269,7 +270,7 @@ a new model comes from the daily retraining decision, not from a push.
         set is the last period of the data, split by time.
   \item \textbf{Champion alias, not stages.} A model is promoted by moving the \texttt{champion} alias in the
         MLflow registry. Rolling back moves the alias to the previous version.
-  \item \textbf{Manual steps where a mistake is costly.} Deploying to ECS needs approval, and a new model
+  \item \textbf{Manual steps where a mistake is costly.} Rollbacks are started by hand, and a new model
         reaches the running API only after a restart.
   \item \textbf{Secrets outside Git.} Credentials live in \texttt{.env}, GitHub Secrets, AWS Secrets Manager or a
         Kubernetes Secret. A test fails the build if a credential is committed.
@@ -326,7 +327,11 @@ produces and shows the evidence.
 \subsection{Step 1: Repository, CI and branch rules}
 The repository has a fixed structure (\texttt{src/}, \texttt{configs/}, \texttt{tests/}, \texttt{dags/},
 \texttt{docs/}). GitHub Actions runs \texttt{ruff} and \texttt{pytest} and builds the Docker image on every
-push and pull request. Merging to \texttt{main} needs a pull request with one approval and green CI.
+push and pull request. The team merges through pull requests with CI checks;
+branch protection is not enabled on \texttt{main}, so this is a working rule that GitHub does not enforce.
+
+A failed CI gate happened during the project: lint errors failed the run and the Docker build was skipped
+(\texttt{docs/evidence/8.1\_ci\_fail.txt}).
 \ev{8.1_ci_pass.png}{0.9}{CI passing on a pull request (lint, tests and Docker build).}
 
 \subsection{Step 2: Data versioning with DVC}
@@ -340,6 +345,7 @@ shows the same data hash.
 The Airflow \texttt{ingestion\_dag} runs every hour: \texttt{fetch\_openaq}, \texttt{fetch\_weather},
 \texttt{merge}, then \texttt{validate} (pandera checks ranges and freshness; a failed validation skips the
 later tasks), then \texttt{build\_features}, \texttt{materialize} and \texttt{batch\_predict}.
+On the full merged history the checks passed, after dropping 1,993 of 182,449 rows with missing values.
 \ev{7.1_ingestion_dag.png}{0.95}{The ingestion DAG in Airflow.}
 
 \subsection{Step 4: Labels, features and the feature store}
@@ -361,7 +367,9 @@ macro-F1 and became the first champion.
 macro-F1.}
 
 \subsection{Step 6: The Kubeflow pipeline}
-Training runs as a Kubeflow pipeline on Minikube with three steps: preprocess, train and evaluate. The Airflow
+Training runs as a Kubeflow pipeline on Minikube with three steps: preprocess, train and evaluate (which registers
+a passing model). The pipeline does not build a container: the serving image is built by the Deploy workflow and
+loads \texttt{@champion} at start-up. The Airflow
 \texttt{retraining\_dag} can start it.
 \ev{7.2_kubeflow_pipeline.png}{0.9}{Kubeflow pipeline run (preprocess, train, evaluate).}
 \ev{7.3_kfp_triggered_by_airflow.png}{0.9}{A Kubeflow run started by Airflow.}
@@ -379,8 +387,9 @@ service offers the same contract. Docker Compose starts the API together with Pr
 The image is stored in ECR and run on ECS Fargate in \texttt{ap-southeast-2} (0.25 vCPU, 1 GiB, a public IP,
 one security group that allows only the API port). The DagsHub login is kept in AWS Secrets Manager and the
 GitHub secrets hold the AWS keys. A budget of 5 USD per month guards the cost. There is no authentication and
-no HTTPS because this is a demonstration endpoint. The Deploy workflow builds the image, pushes it to ECR and
-waits for approval in the GitHub Environment \texttt{production} before updating the service.
+no HTTPS because this is a demonstration endpoint. After CI passes on \texttt{main}, the Deploy workflow builds the
+image, pushes it to ECR and updates the service through the GitHub Environment \texttt{production}. A required
+reviewer has not been added to that environment yet.
 \ev{9.1_ecr.png}{0.9}{The ECR repository with the pushed image.}
 \ev{9.1_github_secrets.png}{0.9}{GitHub Actions secrets (names only, values are hidden).}
 \ev{9.1_budget.png}{0.95}{AWS monthly budget of 5 USD.}
@@ -421,9 +430,9 @@ explains most of this.
 \texttt{ground\_truth} compares past predictions with the PM$_{2.5}$ that actually followed, once the 15-hour
 windows have ended, and writes \texttt{performance.csv} and an MLflow run in the \texttt{monitoring}
 experiment. The daily \texttt{retraining\_dag} runs ground truth, the drift check and a \texttt{decide} step,
-then versions the data and triggers Kubeflow. The run continues only if there is drift, the live macro-F1 is
+then validates the data, versions it and triggers Kubeflow. A failed validation stops the run, and failed tasks are retried twice. The run continues only if there is drift, the live macro-F1 is
 below the gate, it is the weekly day, or someone started it by hand.
-\ev{7.3_retraining_dag.png}{0.9}{The retraining DAG: ground\_truth, drift\_check, decide, version\_data,
+\ev{7.3_retraining_dag.png}{0.9}{The retraining DAG (screenshot taken before validate\_data was added): ground\_truth, drift\_check, decide, version\_data,
 trigger\_kfp.}
 \ev{10.5_airflow_retraining_runs.png}{0.95}{Airflow runs of the retraining DAG: ground\_truth, drift\_check and
 decide succeeded.}
@@ -458,6 +467,10 @@ majority class. Macro-F1 gives every class equal weight. The three windows are a
 \textbf{Split.} The test set is the last 14 days of data, with a 1-day gap before it. This is a forecasting
 problem, so training on future rows and testing on the past would leak information. The gap keeps the 15-hour
 label lookahead strictly on one side.
+
+\textbf{No separate validation set.} The data is split into train and test only, so the tuning grid is compared
+on the test period and the reported score of the chosen model is somewhat optimistic. A third, validation split is
+the right next step.
 
 \textbf{Quality gate.} A candidate is registered and receives the \texttt{champion} alias only if (1) its
 average macro-F1 is at least 0.35 (lowered from 0.50 because the best candidates scored about 0.45) and
@@ -516,8 +529,9 @@ reporting on 5 December, so the replay is the main evidence that scoring works o
 \label{sec:governance}
 % =====================================================================
 \begin{itemize}[leftmargin=*,itemsep=1pt]
-  \item \textbf{Approval gates.} Pull requests need one approval and green CI; ECS deploys need approval in
-        \texttt{production}; rolling out a model or rolling back is manual.
+  \item \textbf{Gates.} A failed CI run blocks the deploy, and a model that fails the quality gate is never registered.
+        Rolling out a model or rolling back is manual. Human approval is not yet enforced: \texttt{main} has no branch
+        protection and the \texttt{production} environment has no required reviewer.
   \item \textbf{Candidate against champion.} \texttt{governance/model\_comparison.py} scores both models on
         the same test split and reports WOULD PASS or WOULD FAIL.
   \item \textbf{Tests and lint.} 138 tests pass (2 skip where \texttt{git} is not installed) and \texttt{ruff}
@@ -569,8 +583,8 @@ script already does; building it into \texttt{evaluate.py} is the next improveme
     Daily ground truth, drift check, retrain decision & Automatic (Airflow) \\
     Training, evaluation, quality gate, promotion to \texttt{@champion} & Automatic, only if the gate passes \\
     CI checks and Trivy scans on every push and pull request & Automatic \\
-    Merging to \texttt{main} & Manual (pull request with approval) \\
-    Deploying to ECS & Manual approval \\
+    Merging to \texttt{main} & Manual (pull request) \\
+    Deploying to ECS after CI passes on \texttt{main} & Automatic \\
     Rolling out a new model to the running API, rollback & Manual \\
     Stopping the ECS task and AWS teardown at the end & Manual \\
     \bottomrule

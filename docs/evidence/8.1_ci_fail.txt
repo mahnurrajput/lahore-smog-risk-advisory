@@ -1,0 +1,23 @@
+Module 8.1 / spec 3.6 - a FAILED CI quality gate (real run, not staged)
+Run: https://github.com/mahnurrajput/lahore-smog-risk-advisory/actions/runs/47898051430  (commit b5188d0, branch docs/report-draft)
+ruff found style errors in the new diagram scripts, so 'Lint and test' failed. The branch was fixed in commit e6d65ee, which passed.
+
+Jobs:
+  Lint and test: failure
+  Docker build: skipped
+
+End of the failed step's log:
+
+docs/diagrams/workflow_diagram.py:58:43: E702 Multiple statements on one line (semicolon)
+   |
+56 | tag(113, 46.2, "pass", "#2e8b57")
+57 | box(X[3], 28, "Gate failed", "nothing registered\nchampion stays", STOP, h=10)
+58 | arrow((X[3], 38.5), (X[3], 33), c=STOP[1]); tag(X[3] + 4, 35.8, "fail", STOP[1])
+   |                                           ^ E702
+59 | box(X[4], 28, "Rollback (manual)", "rollback.py moves the\nalias to the old version", STOP, h=10)
+60 | arrow((X[4], 33), (X[4], 38.5), c=STOP[1])
+   |
+
+Found 21 errors.
+No fixes available (2 hidden fixes can be enabled with the `--unsafe-fixes` option).
+##[error]Process completed with exit code 1.

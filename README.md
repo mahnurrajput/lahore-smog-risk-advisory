@@ -29,9 +29,9 @@ OpenAQ + Open-Meteo → validation → feature store (Feast) → training + qual
 | Repository, configuration, DagsHub and MLflow setup | Complete |
 | Data ingestion (OpenAQ, Open-Meteo) | Complete |
 | Data validation | Complete |
-| Labelling and feature engineering | In development |
-| Feature store, training, evaluation | In development |
-| Serving, orchestration, CI/CD, monitoring | In development |
+| Labelling and feature engineering | Complete |
+| Feature store, training, evaluation | Complete |
+| Serving, orchestration, CI/CD, monitoring | Complete |
 
 ## Getting started
 
@@ -371,8 +371,8 @@ Secret names and where they are stored: `docs/secrets.md`.
 
 ## Contributing
 
-- `main` is protected and must always be deployable. Develop on `feature/<name>` branches and merge through pull requests.
-- Each pull request requires one approval from another contributor. CI checks must also pass once the pipeline is in place.
+- `main` must always be deployable (a green CI run on it deploys to ECS). Develop on `feature/<name>` branches and merge through pull requests.
+- Ask another contributor to review each pull request, and merge only when CI is green. GitHub does not enforce this yet.
 - Keep commits small and focused, using conventional prefixes: `feat:`, `fix:`, `test:`, `docs:`, `chore:`.
 
 ## Contributors

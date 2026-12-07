@@ -119,6 +119,8 @@ The image is stored in ECR and run on ECS Fargate in `ap-southeast-2` (0.25 vCPU
 
 ![AWS monthly budget of 5 USD](docs/evidence/9.1_budget.png)
 
+![S3 bucket used as the second DVC remote (Sydney region)](docs/evidence/9.4_s3_bucket.png)
+
 ![A Deploy workflow run](docs/evidence/8.5_deploy_run.png)
 
 ![ECS replaced the old task with a new one after the deployment](docs/evidence/8.5_ecs_new_task.png)

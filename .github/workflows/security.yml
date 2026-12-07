@@ -1,0 +1,51 @@
+name: Security
+
+# Trivy scans (Module 11.1). Runs on every push and pull request, and once a week
+# because new CVEs appear for packages that did not change.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-image:
+    name: Trivy - Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -f docker/Dockerfile.api -t lahore-smog-api:scan .
+
+      - name: Scan image (OS packages, Python packages, secrets)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: lahore-smog-api:scan
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+  trivy-requirements:
+    name: Trivy - requirements.txt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan the repository (requirements.txt versions, committed secrets)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          trivyignores: .trivyignore
+          exit-code: "1"

@@ -1,0 +1,82 @@
+# Trivy: accepted findings (Module 11.1). The Security workflow fails on any HIGH or CRITICAL
+# finding that has a fix and is NOT listed here, so a NEW vulnerability still fails the build.
+#
+# Rules: one reason per group, review at every dependency change, delete a line when it is fixed.
+# Scanned 2026-12-07 with Trivy 0.58.1 (requirements.txt and the lahore-smog-api image).
+
+# --- mlflow (21) ---
+# Accepted: MLflow tracking-server, artifact-handler and model-flavor flaws. We run no MLflow server; the code is only a client of DagsHub. Fix needs MLflow 3.x, a breaking upgrade that needs team agreement (plan Section 2 pins 2.16.2).
+CVE-2024-8859
+CVE-2025-10279
+CVE-2025-11200
+CVE-2025-11201
+CVE-2025-14279
+CVE-2025-14287
+CVE-2025-15031
+CVE-2025-15036
+CVE-2025-15379
+CVE-2026-0596
+CVE-2026-2033
+CVE-2026-2393
+CVE-2026-2614
+CVE-2026-2635
+CVE-2026-2651
+CVE-2026-2652
+CVE-2026-4035
+CVE-2026-4137
+CVE-2026-53995
+CVE-2026-8147
+GHSA-gqvg-gmmx-x4hm
+
+# --- bentoml (9) ---
+# Accepted: BentoML is installed for packaging (Module 8.4). The Flask API in the image does not run BentoML. Upgrade candidate: 1.4.8.
+CVE-2025-27520
+CVE-2025-32375
+CVE-2026-24123
+CVE-2026-27905
+CVE-2026-33744
+CVE-2026-35043
+CVE-2026-35044
+CVE-2026-44345
+CVE-2026-44346
+
+# --- litestar (2) ---
+# Accepted: pulled in by BentoML, never served. Goes away with the BentoML upgrade.
+CVE-2024-52581
+CVE-2026-48060
+
+# --- feast (3) ---
+# Accepted: we use the Feast SDK with local files only. The Feast feature server is not run. Fix is 0.67.0 (major upgrade).
+CVE-2025-11157
+CVE-2026-18948
+CVE-2026-56121
+
+# --- pyarrow (1) ---
+# Accepted: reads only our own parquet files, never untrusted input. Fix is 23.0.1 (major upgrade).
+CVE-2026-25087
+
+# --- transitive Python packages (17) ---
+# Accepted: indirect dependencies (dulwich, fsspec, jaraco.context, protobuf, urllib3, wheel). They need a dependency review, not a code change.
+CVE-2025-66418
+CVE-2025-66471
+CVE-2026-0994
+CVE-2026-104851
+CVE-2026-21441
+CVE-2026-23949
+CVE-2026-24049
+CVE-2026-42305
+CVE-2026-42563
+CVE-2026-44431
+CVE-2026-52726
+CVE-2026-97687
+CVE-2026-97689
+GHSA-5fqc-mrg8-w798
+GHSA-8mcx-5rqc-vhmf
+GHSA-8w8g-wq8h-fq33
+GHSA-cm62-gvxx-vmxx
+
+# --- Debian base image (3) ---
+# Accepted: OS packages of python:3.11-slim. Each rebuild pulls the newest base image; remove these lines once a scan no longer reports them.
+CVE-2026-107494
+CVE-2026-124709
+CVE-2026-124851

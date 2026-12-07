@@ -1,155 +1,128 @@
 # Regenerates docs/architecture_diagram.png (needs matplotlib).
 #   python docs/diagrams/architecture_diagram.py docs/architecture_diagram.png
-"""Architecture diagram of the Lahore Smog Risk Advisory System."""
+import sys
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
-import sys
-OUT = sys.argv[1] if len(sys.argv)>1 else 'out.png'
-W, H = 200, 129
-fig, ax = plt.subplots(figsize=(20, 12.9), dpi=150)
+W, H = 200, 124
+fig, ax = plt.subplots(figsize=(20, 12.4))
 ax.set_xlim(0, W); ax.set_ylim(0, H); ax.axis("off")
+INK, MUTED = "#1f2937", "#4b5563"
+Z = {  # fill, edge
+    "src": ("#f3f4f6", "#6b7280"), "loc": ("#eef6ff", "#2f7fc1"), "dh": ("#f1ecfb", "#7c5cc4"),
+    "gh": ("#eceff3", "#374151"), "aws": ("#fff4e0", "#e08a00"), "usr": ("#e9f7ef", "#2e9d5b")}
 
-INK, MUTED = "#1f2933", "#52606d"
-C = {  # layer -> (band fill, box fill, edge)
-    "data":  ("#eaf3fb", "#ffffff", "#3b82c4"),
-    "feat":  ("#eef7ee", "#ffffff", "#4a9d5b"),
-    "train": ("#fbf3e4", "#ffffff", "#d08a1c"),
-    "serve": ("#f3eefb", "#ffffff", "#7b5cc4"),
-    "mon":   ("#fbecec", "#ffffff", "#c45050"),
-    "loop":  ("#f1f3f5", "#ffffff", "#6b7785"),
-    "ci":    ("#e9f6f6", "#ffffff", "#2a9d9d"),
-    "ext":   ("#ffffff", "#f7f7f7", "#9aa5b1"),
-}
+def zone(x, y, w, h, title, k):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=1.6",
+                 fc=Z[k][0], ec=Z[k][1], lw=2.2, zorder=1))
+    ax.text(x + 1.8, y + h - 2.2, title, ha="left", va="center", fontsize=12.5, fontweight="bold", color=Z[k][1], zorder=5)
 
-def band(x, y, w, h, title, key, left=False):
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.2,rounding_size=1.6",
-                 fc=C[key][0], ec=C[key][2], lw=1.4, zorder=0))
-    ax.text((x + 2) if left else (x + w / 2), y + h - 1.7, title, ha=("left" if left else "center"), va="top", fontsize=11.5,
-            fontweight="bold", color=C[key][2], zorder=3)
+def box(x, y, w, h, t, s, k):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.9",
+                 fc="white", ec=Z[k][1], lw=1.6, zorder=3))
+    ax.text(x + w / 2, y + h * 0.66, t, ha="center", va="center", fontsize=9.6, fontweight="bold", color=INK, zorder=5)
+    if s:
+        ax.text(x + w / 2, y + h * 0.30, s, ha="center", va="center", fontsize=8, color=MUTED, zorder=5, linespacing=1.15)
 
-def box(x, y, w, h, text, key, size=8.6, bold_first=True):
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.15,rounding_size=0.9",
-                 fc=C[key][1], ec=C[key][2], lw=1.2, zorder=2))
-    lines = text.split("\n")
-    n = len(lines)
-    for i, line in enumerate(lines):
-        yy = y + h / 2 + (n / 2 - i - 0.5) * 2.05
-        ax.text(x + w / 2, yy, line, ha="center", va="center", fontsize=size,
-                color=INK if (i == 0 and bold_first) else MUTED,
-                fontweight="bold" if (i == 0 and bold_first) else "normal", zorder=3)
-    return (x, y, w, h)
+def arrow(p, q, c=MUTED, ls="-", rad=0.0, lw=1.6):
+    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=13, lw=lw, color=c, ls=ls,
+                 connectionstyle=f"arc3,rad={rad}", zorder=6, shrinkA=0, shrinkB=0))
 
-def arrow(p, q, color=MUTED, style="-|>", lw=1.3, rad=0.0, ls="-"):
-    ax.add_patch(FancyArrowPatch(p, q, arrowstyle=style, mutation_scale=11, lw=lw, color=color,
-                 connectionstyle=f"arc3,rad={rad}", linestyle=ls, zorder=4, shrinkA=1, shrinkB=1))
+def poly(pts, c=MUTED, ls="-", lw=1.6):
+    xs=[a for a,b in pts[:-1]]; ys=[b for a,b in pts[:-1]]
+    ax.plot([a for a,b in pts],[b for a,b in pts], color=c, ls=ls, lw=lw, zorder=6)
+    arrow(pts[-2], pts[-1], c=c, lw=lw)
 
-def label(x, y, text, size=7.6, color=MUTED, ha="center", style="italic"):
-    ax.text(x, y, text, ha=ha, va="center", fontsize=size, color=color, style=style, zorder=5,
-            bbox=dict(fc="white", ec="none", pad=0.6, alpha=0.9))
+def tag(x, y, s, c=MUTED):
+    ax.text(x, y, s, ha="center", va="center", fontsize=8, style="italic", color=c, zorder=9,
+            bbox=dict(fc="white", ec="none", pad=1.2))
 
-# ---- title -------------------------------------------------------------------------------
-ax.text(2, H - 1.5, "Lahore Smog Risk Index & Safe-Activity Advisory System", fontsize=18,
-        fontweight="bold", color=INK, va="top")
-ax.text(2, H - 5.2, "Architecture: data, features, training, serving, monitoring and the retraining loop "
-        "(hourly = Airflow ingestion_dag, daily = Airflow retraining_dag)", fontsize=10.5, color=MUTED, va="top")
+def num(x, y, n, c="#111827"):
+    ax.add_patch(plt.Circle((x, y), 1.45, fc=c, ec="white", lw=1.2, zorder=8))
+    ax.text(x, y, str(n), ha="center", va="center", fontsize=9, fontweight="bold", color="white", zorder=9)
 
-# ---- column bands ------------------------------------------------------------------------
-TOP, BOT = 119.5, 40
-HB = TOP - BOT
-band(1,   BOT, 36, HB, "1  Data ingestion", "data")
-band(40,  BOT, 36, HB, "2  Features (Feast)", "feat")
-band(79,  BOT, 40, HB, "3  Training (Kubeflow)", "train")
-band(122, BOT, 40, HB, "4  Serving", "serve")
-band(165, BOT, 34, HB, "5  Monitoring", "mon")
+ax.text(2, 121, "Lahore Smog Risk Advisory: system architecture and deployment", fontsize=21, fontweight="bold", color=INK, va="center")
+ax.text(2, 117.6, "Where each part runs (local machine, DagsHub, GitHub, AWS) and how data, models and code move between them. Numbers follow the flow list at the bottom.",
+        fontsize=10.5, color=MUTED, va="center")
 
-# ---- 1 data ------------------------------------------------------------------------------
-oa  = box(3, 104, 15, 8, "OpenAQ API v3\n18 stations", "ext", 8)
-om  = box(20, 104, 15, 8, "Open-Meteo\nLahore weather", "ext", 8)
-ing = box(3, 92, 32, 8, "Airflow ingestion_dag (hourly)\nfetch_openaq, fetch_weather", "data")
-mrg = box(3, 81, 32, 8, "merge_data\nstation rows + weather by UTC hour", "data")
-val = box(3, 70, 32, 8, "validate (pandera)\nranges, freshness: skip stale station", "data")
-raw = box(3, 57, 32, 9, "data/raw  (DVC tracked)\nremotes: DagsHub and S3", "data")
-box(3, 45, 32, 8, "Stations: 18 allowlisted\nconfigs/pipeline_config.yaml", "data", 8)
-arrow((10.5, 104), (10.5, 100)); arrow((27.5, 104), (27.5, 100))
-arrow((19, 92), (19, 89)); arrow((19, 81), (19, 78)); arrow((19, 70), (19, 66))
+# zones
+zone(2, 80, 30, 33, "External data", "src")
+zone(36, 24, 84, 89, "Team machine: Docker Compose + Minikube", "loc")
+zone(124, 80, 34, 33, "DagsHub (hosted)", "dh")
+zone(162, 80, 36, 33, "GitHub", "gh")
+zone(124, 24, 74, 52, "AWS  ap-southeast-2", "aws")
+zone(2, 24, 30, 52, "Users", "usr")
 
-# ---- 2 features --------------------------------------------------------------------------
-pre = box(42, 102, 32, 9, "preprocessing + risk_labeling\n23 features, 3 labels\n(5-hour averages, past-only features)", "feat", 8.2)
-off = box(42, 89, 32, 9, "Offline store\ndata/processed/features.parquet", "feat")
-mat = box(42, 77, 32, 8, "materialize\nloads the newest row per station", "feat")
-onl = box(42, 64, 32, 9, "Online store (SQLite)\nlatest features, 1 row per station", "feat")
-box(42, 52, 32, 8, "Feature definitions\nentity: station_id, 1 feature view", "feat", 8)
-arrow((35, 74), (42, 105), rad=-0.1)
-arrow((58, 102), (58, 98)); arrow((58, 89), (58, 85)); arrow((58, 77), (58, 73))
+# external
+box(4.5, 97, 25, 9, "OpenAQ API v3", "18 Lahore stations", "src")
+box(4.5, 84, 25, 9, "Open-Meteo API", "Lahore weather (CC BY 4.0)", "src")
 
-# ---- 3 training --------------------------------------------------------------------------
-kfp = box(81, 105, 36, 7, "Kubeflow Pipelines (Minikube)\npreprocess -> train -> evaluate", "train", 8.4)
-trn = box(81, 92, 36, 9, "train\nLogistic Regression baseline + XGBoost\n(tune.py grid), MultiOutputClassifier", "train", 8.2)
-evl = box(81, 79, 36, 9, "evaluate + quality gate\navg macro-F1 >= 0.35 and >= champion\nfail = not registered", "train", 8.2)
-mlf = box(81, 60, 36, 14, "MLflow on DagsHub\nexperiments: lahore-smog-risk, monitoring\nModel Registry: lahore-smog-risk\nalias @champion", "train", 8.2)
-box(81, 45, 36, 8, "governance\nmodel_comparison.py, rollback.py", "train", 8.2)
-arrow((99, 105), (99, 101)); arrow((99, 92), (99, 88)); arrow((99, 79), (99, 74))
-arrow((74, 94), (81, 96), rad=-0.1)
-arrow((99, 53), (99, 60), style="<|-|>")
+# local: ingestion + features (Airflow)
+box(39, 97, 38, 10, "Airflow ingestion_dag (hourly)", "fetch, merge, validate (pandera)", "loc")
+box(39, 82, 38, 10, "Feast feature store", "offline parquet + online SQLite", "loc")
+box(80, 97, 36, 10, "Airflow retraining_dag (daily)", "ground_truth, drift, decide", "loc")
+box(80, 82, 36, 10, "Kubeflow Pipelines (Minikube)", "preprocess, train, evaluate + gate", "loc")
+box(39, 66, 38, 10, "batch_predict (hourly)", "online features + @champion", "loc")
+box(80, 66, 36, 10, "DVC data versions", "data/raw, dvc.lock", "loc")
+box(39, 49, 38, 12, "Flask API (gunicorn, Docker)", "/health /model-info /metrics /predict", "loc")
+box(80, 49, 36, 12, "Kubernetes on Minikube", "same image, 3 replicas, probes", "loc")
+box(39, 28, 24, 15, "Prometheus", "scrapes /metrics\nevery 15 s", "loc")
+box(66, 28, 24, 15, "Grafana", "dashboard +\nalert: errors > 5%", "loc")
+box(93, 28, 23, 15, "Drift + ground_truth", "drift, live accuracy\nperformance.csv", "loc")
 
-# ---- 4 serving ---------------------------------------------------------------------------
-api = box(124, 98, 36, 14, "Flask API (gunicorn, Docker)\nGET /health, /model-info, /metrics\nPOST /predict -> 3 windows + advisory\nloads @champion at start-up", "serve", 8.2)
-ecs = box(124, 85, 36, 9, "AWS ECS Fargate\nECR image, Secrets Manager, public IP", "serve", 8.2)
-k8s = box(124, 74, 36, 8, "Kubernetes (Minikube)\n3 replicas, probes, K8s Secret", "serve", 8.2)
-bnt = box(124, 63, 36, 8, "BentoML service\nsame contract as Flask", "serve", 8.2)
-bat = box(124, 51.5, 36, 9, "batch_predict (hourly)\nonline features -> @champion", "serve", 8.2)
-prd = box(124, 42, 36, 6, "data/predictions/predictions.csv", "serve", 8.2)
-arrow((117, 68), (124, 104), color=C["serve"][2], rad=-0.12)
-arrow((142, 98), (142, 94)); arrow((142, 51.5), (142, 48))
-xs = [74, 77.5, 77.5, 122.3, 122.3]; ys = [65.5, 65.5, 42.3, 42.3, 56]
-ax.plot(xs, ys, color=MUTED, lw=1.3, zorder=4, solid_capstyle="butt")
-arrow((122.3, 56), (124, 56))
-label(99, 42.3, "online features to batch_predict", 7.4)
+# dagshub
+box(127, 96, 28, 11, "MLflow tracking", "experiments, metrics", "dh")
+box(127, 83, 28, 11, "Model Registry", "alias @champion", "dh")
+# github
+box(165, 96, 30, 11, "Git repository", "code, configs, .dvc files", "gh")
+box(165, 83, 30, 11, "GitHub Actions", "CI, Trivy, Deploy", "gh")
 
-# ---- 5 monitoring ------------------------------------------------------------------------
-prm = box(167, 103, 30, 8, "Prometheus\nrequests, errors, latency", "mon", 8.2)
-grf = box(167, 92, 30, 8, "Grafana dashboard + alert\nerror rate > 5% for 5 min", "mon", 8.2)
-cwl = box(167, 81, 30, 8, "CloudWatch Logs\n/ecs/lahore-smog-api", "mon", 8.2)
-drf = box(167, 69, 30, 9, "drift_check (Evidently)\nlast 7 days vs training data\nreturns True / False", "mon", 8.2)
-gtr = box(167, 56, 30, 10, "ground_truth\npredictions vs actual outcome\nperformance.csv + MLflow 'monitoring'", "mon", 8.0)
-arrow((160, 105), (167, 107)); arrow((182, 103), (182, 100))
-arrow((160, 90), (167, 85), rad=0.1)
-arrow((160, 45), (170, 56), rad=-0.2)
-ax.text(178, 52.2, "actual outcomes from\nmerged.parquet", fontsize=7.4, color=MUTED, ha="center", va="center", style="italic")
+# aws
+box(127, 58, 28, 12, "ECR", "Docker image registry", "aws")
+box(160, 58, 35, 12, "ECS Fargate service", "Flask API, 0.25 vCPU, public IP", "aws")
+box(127, 40, 28, 12, "Secrets Manager", "DagsHub token", "aws")
+box(160, 40, 35, 12, "CloudWatch Logs", "/ecs/lahore-smog-api", "aws")
+box(127, 27, 68, 9, "S3 bucket", "second DVC remote for the raw data", "aws")
 
-# ---- retraining loop band ----------------------------------------------------------------
-band(1, 13, 198, 24, "Daily retraining loop (Airflow retraining_dag)", "loop", left=True)
-bw, gap, x = 21, 2.6, 3
-tasks = [("ground_truth\nscore last 7 days\n(10.5)"), ("drift_check\nEvidently True/False\n(10.3)"),
-         ("decide (ShortCircuit)\ndrift, low F1,\nweekly or manual"), ("version_data\ndvc add / push\nDagsHub + S3"),
-         ("trigger_kfp\nsubmits Kubeflow run\ngit commit + DVC hash")]
-boxes = []
-for t in tasks:
-    boxes.append(box(x, 17, bw, 13, t, "loop", 8.0)); x += bw + gap
-for a, b in zip(boxes, boxes[1:]):
-    arrow((a[0] + a[2], a[1] + a[3] / 2), (b[0], b[1] + b[3] / 2))
-last = boxes[-1]
-arrow((last[0] + last[2] / 2, 30.2), (last[0] + last[2] / 2, 39.6), color=C["train"][2], lw=1.8)
-ax.text(last[0] + last[2] / 2 + 1.5, 35.2, "retrain Kubeflow", fontsize=8.4, color=C["train"][2], fontweight="bold", ha="left", va="center")
-# right part of the band: feedback note + legend
-box(128, 18.5, 33, 11, "Monitoring feeds the decision\ndecide reads the drift result and\nthe latest macro-F1 (performance.csv)", "mon", 8.0)
-arrow((193, 56), (193, 38.2), color=C["mon"][2], lw=1.2, ls="--")
-arrow((193, 38.2), (162.5, 29.5), color=C["mon"][2], lw=1.2, ls="--", rad=0.0)
-ax.text(166, 25.5, "Solid arrow: data / control flow\nDashed: monitoring feedback\nColours: one per layer", fontsize=7.8,
-        color=MUTED, va="center", ha="left", linespacing=1.5)
+# users
+box(4.5, 55, 25, 12, "Client", "curl, app or browser", "usr")
+box(4.5, 38, 25, 12, "Person at risk", "reads the advisory text", "usr")
+ax.text(17, 30.5, "Not medical advice", ha="center", fontsize=8.5, style="italic", color=MUTED)
 
-# ---- CI/CD strip -------------------------------------------------------------------------
-band(1, 1, 198, 10.5, "", "ci")
-ax.text(3, 6.2, "CI/CD and security\n(GitHub Actions)", fontsize=10.5, fontweight="bold", color=C["ci"][2], va="center", linespacing=1.3)
-steps = [("CI\nruff, pytest, Docker build", 31), ("Security (Trivy)\nimage + requirements.txt", 34),
-         ("Deploy\nbuild + push to ECR", 28), ("Manual approval, then ECS\nGitHub Environment 'production'", 40)]
-xx, prev = 40, None
-for txt, w in steps:
-    b = box(xx, 2.4, w, 6.4, txt, "ci", 7.8)
-    if prev: arrow((prev[0] + prev[2], 5.6), (xx, 5.6))
-    prev = b; xx += w + 3.2
+# flows
+arrow((29.5, 101), (39, 102)); num(34, 105, 1)                      # OpenAQ -> ingestion
+arrow((29.5, 88), (39, 98.5))                              # weather -> ingestion
+arrow((58, 97), (58, 92)); num(60.2, 94.5, 2)                       # ingestion -> feast
+arrow((58, 82), (58, 76))                                           # feast -> batch
+poly([(127, 85.5), (122, 85.5), (122, 79), (78.5, 79), (78.5, 71), (77, 71)], c="#7c5cc4"); num(100, 79, 3, "#7c5cc4"); tag(112, 80.6, "load @champion", "#7c5cc4")
+arrow((116, 90), (127, 98), c="#7c5cc4"); tag(121.5, 94.3, "log", "#7c5cc4")                  # KFP -> mlflow (log)
+arrow((98, 97), (98, 92)); num(100.2, 94.5, 4)                      # retraining -> KFP
+arrow((116, 102), (127, 102), c="#7c5cc4")                          # retraining reads
+arrow((98, 76), (98, 82), c=MUTED)                                  # dvc -> kfp
+arrow((58, 49), (58, 43)); arrow((51, 49), (51, 43))                # flask <-> prom
+arrow((63, 35.5), (66, 35.5))                                       # prom -> grafana
+arrow((155, 64), (160, 64)); num(157.5, 67, 6)                      # ECR -> ECS
+arrow((155, 49), (164, 58), c="#e08a00")
+arrow((177, 58), (177, 52)); num(179.5, 55, 8)                      # ECS -> logs
+arrow((178, 83), (153, 70), c="#374151", rad=0.05); num(167, 78, 5, "#374151")  # Actions -> ECR
+arrow((180, 94.5), (180, 96), c="#374151")
+poly([(29.5, 61), (34, 61), (34, 22), (199, 22), (199, 64), (195, 64)], c="#2e9d5b", ls="--"); num(90, 22, 7, "#2e9d5b"); tag(110, 22, "POST /predict to the ECS IP", "#2e9d5b")
+arrow((17, 55), (17, 50), c="#2e9d5b")
+arrow((116, 66), (127, 34), c="#e08a00", ls="--"); tag(118.8, 52, "dvc push", "#e08a00")          # dvc -> s3
 
-plt.savefig(OUT, bbox_inches="tight", facecolor="white")
+# flow legend
+ax.text(2, 18.5, "Flows", fontsize=12, fontweight="bold", color=INK, va="center")
+flows = [
+ "1  Hourly: Airflow pulls OpenAQ and Open-Meteo, merges by UTC hour, validates; stale stations are skipped.",
+ "2  Features: built (23 past-only features, 3 labels), written to Feast offline store, newest row per station to the online store.",
+ "3  Models: Kubeflow trains Logistic Regression and XGBoost, logs to MLflow (DagsHub); only a model passing the gate gets @champion.",
+ "4  Daily: retraining_dag scores past predictions, runs the drift check and decides; if needed it versions data and starts Kubeflow.",
+ "5  Delivery: a push runs CI and Trivy; Deploy builds the image and pushes it to ECR; the production environment needs manual approval.",
+ "6  ECS pulls the image from ECR; the DagsHub token comes from Secrets Manager. 7  Clients call POST /predict on the ECS public IP.",
+ "8  The container logs go to CloudWatch; locally Prometheus and Grafana watch the same API contract. Raw data is mirrored to DagsHub and S3 (DVC).",
+]
+for i, f in enumerate(flows):
+    ax.text(2, 15.6 - i * 2.2, f, fontsize=9.2, color=INK, va="center")
+fig.savefig(sys.argv[1], dpi=120, bbox_inches="tight", facecolor="white")

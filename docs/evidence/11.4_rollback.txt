@@ -1,0 +1,18 @@
+Module 11.4 - rollback on the real DagsHub registry, 2026-12-07
+Situation: retraining on data up to 2026-12-07 produced v2 (run 28cbb89f..., avg_macro_f1 0.5264 on its own split).
+evaluate.py promoted it because it compares with v1's LOGGED score (0.4493, older split). Recomputed on the same split,
+v1 scores 0.5347 and v2 0.5264 (python -m governance.model_comparison), so v2 was the worse model. Decision: roll back.
+
+$ python -m governance.rollback --dry-run
+INFO DRY RUN: would move lahore-smog-risk@champion from version 2 to version 1
+
+$ python -m governance.rollback
+INFO ROLLED BACK lahore-smog-risk@champion: version 2 -> version 1
+INFO Now restart the API so it loads the new champion (see this file's docstring).
+
+registry now: aliases {'champion': '1'}
+ v 1 tags {'rolled_back_from': '2'}
+ v 2 tags {}
+
+The API was NOT restarted by this step. ECS and Kubernetes load @champion at start-up, so a restart
+(Deploy workflow or kubectl rollout restart) is needed before the running service uses v1 again.

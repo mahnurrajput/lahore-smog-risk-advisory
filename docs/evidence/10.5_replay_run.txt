@@ -1,0 +1,20 @@
+10.5 Ground-truth tracking - REPLAY run, 2026-12-07 (labelled replay, NOT live)
+What     : Fatima's batch_predict (src/serving/batch_predict.py, run(model, version, cfg, now=X)) and materialize were run for every hour
+           from 2026-11-30 00:00 to 2026-12-05 14:00 UTC (135 steps) on 2026-12-07 with @champion (v1). 904 rows from 12 stations.
+Real     : sensor data (OpenAQ), weather (Open-Meteo), the champion model, the pipeline code, and the actual outcomes used for scoring.
+Not live : the predictions were made after the fact. In data/predictions/predictions_replay.csv `predicted_at` says "replay generated" and the
+           simulated hour is in `replay_as_of`. Features at each step only use data up to that hour (checked: 0 rows with a feature hour after the replay time).
+Kept apart from the live rows: data/predictions/predictions.csv holds only the 9 live rows (see 10.5_dagshub_monitoring_run.txt).
+DagsHub  : experiment 'monitoring', run replay-... (id 447d1381a98c415c970e8af4c9e19aee), tag type=replay with a note.
+           https://dagshub.com/mahnurrajput/lahore-smog-risk-advisory.mlflow/#/experiments/1/runs/447d1381a98c415c970e8af4c9e19aee
+
+$ scoring as of 2026-12-07 17:20 UTC (last 7 days, same functions as src/monitoring/ground_truth.py)
+REPLAY scored 748 predictions (0 pending), window 2026-11-30T17:20:58Z to 2026-12-07T17:20:58Z
+  risk_0_5h: macro-F1 0.713, accuracy 0.983, actual class counts {2: 17, 3: 731}
+  risk_5_10h: macro-F1 0.589, accuracy 0.977, actual class counts {2: 19, 3: 729}
+  risk_10_15h: macro-F1 0.642, accuracy 0.975, actual class counts {2: 20, 3: 728}
+avg macro-F1 0.648, avg accuracy 0.978, stations 9
+
+How to read it: the period was heavy smog. About 97% of the actual windows are "Hazardous" (class 3) and the rest "Unhealthy" (class 2),
+so the accuracy of 0.98 is mostly the majority class, and the macro-F1 only covers two classes. It shows that scoring works on a real sample
+(748 predictions, 9 stations), not that the model is good in all conditions. The model's reported quality is in docs/model_selection.md.

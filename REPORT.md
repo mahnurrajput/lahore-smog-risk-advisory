@@ -41,6 +41,10 @@ Numbered flows in the figure:
 | Monitoring | Health, drift, accuracy | Prometheus and Grafana (alert), CloudWatch Logs, Evidently drift check, ground-truth tracking |
 | Delivery | CI/CD and security | GitHub Actions: lint, tests, Docker build, Trivy scans, deploy to ECS after manual approval |
 
+The workflow below shows how a change moves through the system. A code push is checked and deployed; a new model comes from the daily retraining decision, not from a push.
+
+![Workflow: push, CI, train, gate, deploy, monitor, retrain](docs/workflow_diagram.png)
+
 **Design decisions.** No leakage (features use the present and past, labels the future, the test set is the last period). A model is promoted by moving the `champion` alias, and a rollback moves it back. Deploying to ECS needs manual approval, and a new model reaches the running API only after a restart. Secrets stay outside Git, and a test fails the build if one is committed. Every training run records the Git commit and the DVC data hash.
 
 ## 3. Data, labels and features

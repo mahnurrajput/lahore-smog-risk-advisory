@@ -256,6 +256,13 @@ between the team machine, DagsHub, GitHub and AWS. The numbers in the figure mat
   \caption{Layers of the system and their implementation.}
 \end{table}
 
+Figure~\ref{fig:workflow} shows how a change moves through the system. A code push is checked and deployed;
+a new model comes from the daily retraining decision, not from a push.
+\begin{figure}[H]\centering
+  \includegraphics[width=\textwidth]{images/workflow_diagram.png}
+  \caption{Workflow: push, CI, train, gate, deploy, monitor and retrain.}\label{fig:workflow}
+\end{figure}
+
 \textbf{Design decisions.}
 \begin{itemize}[leftmargin=*,itemsep=1pt]
   \item \textbf{No leakage.} Features use only the present and the past, labels use the future, and the test

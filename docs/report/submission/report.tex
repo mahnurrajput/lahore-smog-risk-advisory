@@ -1,0 +1,655 @@
+% =====================================================================
+% Lahore Smog Risk Index & Safe-Activity Advisory System: final report
+% Upload the whole ZIP to Overleaf (New Project > Upload Project) and compile report.tex.
+% Screenshots are in the images/ folder. Diagrams are drawn with TikZ.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,decorations.pathreplacing}
+\usepackage{pdflscape}
+\usepackage[hidelinks]{hyperref}
+
+\renewcommand{\arraystretch}{1.2}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{2em}
+
+% \ev{file}{width as fraction of text width}{caption}  : one screenshot as a figure
+\newcommand{\ev}[3]{\begin{figure}[H]\centering
+  \includegraphics[width=#2\textwidth]{images/#1}\caption{#3}\end{figure}}
+
+% ---------- styles for the detailed architecture diagram ----------
+\tikzset{
+  zone/.style={draw, rounded corners=7pt, very thick},
+  bx/.style={draw, rounded corners=3pt, thick, fill=white, align=center,
+             font=\small, minimum height=1.55cm, inner sep=3pt},
+  flow/.style={-{Stealth[length=2.4mm]}, thick, draw=black!65},
+  num/.style={circle, fill=black!85, text=white, inner sep=1.2pt,
+              font=\scriptsize\bfseries, minimum size=4.6mm},
+  tag/.style={fill=white, inner sep=1pt, font=\scriptsize\itshape}
+}
+\newcommand{\B}[7]{\node[bx, draw=#5, text width=#4cm] (#1) at (#2,#3)
+  {\textbf{#6}\\[-1pt]{\scriptsize #7}};}
+
+\title{Lahore Smog Risk Index \& Safe-Activity Advisory System\\[2pt]
+       \large MLOps Course Project Report}
+\author{Mahnoor, Fatima and Faryal}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent The system predicts, for each of 18 monitoring stations in Lahore, the PM$_{2.5}$ risk
+category for the next 15 hours in three 5-hour windows. Each window is one of four classes: Safe,
+Caution, Unhealthy or Hazardous. An API turns the result into a plain-language advisory. The aim of
+the project is a pipeline that is automated, tested, deployed and monitored, not top accuracy. This
+report describes the architecture, then follows the build step by step with the evidence for each
+step, and ends with results, monitoring, governance, limitations and ethics. It states clearly which
+results come from live operation and which are backtests or replays.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+Lahore has severe smog every winter. For each monitoring station the system predicts the PM$_{2.5}$ risk
+in three future windows (0--5\,h, 5--10\,h and 10--15\,h). The API returns the three categories and an
+advisory, for example ``3--7 PM: Unhealthy -- limit outdoor activity'', always followed by ``This is not
+medical advice.''
+
+The project is not about the best possible accuracy. It is about building the whole life cycle correctly:
+
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item hourly ingestion of real station and weather data, with validation;
+  \item a feature store (Feast), versioned data (DVC) and tracked experiments (MLflow on DagsHub);
+  \item training on Kubeflow, with a quality gate that decides whether a model may become the \texttt{@champion};
+  \item a Flask API on AWS ECS Fargate and on Kubernetes, with Prometheus, Grafana, CloudWatch and drift detection;
+  \item a daily retraining decision, CI/CD with security scans, and a documented rollback.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+      font=\small, node distance=9mm and 11mm,
+      blk/.style={draw, rounded corners=3pt, thick, minimum width=21mm, minimum height=11mm,
+                  align=center, inner sep=3pt},
+      lab/.style={font=\scriptsize\itshape, align=center, inner sep=1pt}]
+    \node[blk, fill=blue!10,   draw=blue!60!black]   (d) {OpenAQ\\+ Open-Meteo\\\scriptsize 18 stations};
+    \node[blk, fill=green!12,  draw=green!50!black]  (i) [right=of d] {Ingestion\\+ validation\\\scriptsize Airflow, pandera};
+    \node[blk, fill=yellow!25, draw=yellow!50!black] (f) [right=of i] {Feature store\\\scriptsize Feast, 23 features};
+    \node[blk, fill=orange!22, draw=orange!70!black] (t) [right=of f] {Training\\\scriptsize Kubeflow, XGBoost};
+    \node[blk, fill=violet!14, draw=violet!70!black] (r) [right=of t] {Model registry\\\scriptsize MLflow, \texttt{@champion}};
+    \node[blk, fill=red!10,    draw=red!60!black]    (s) [right=of r] {Flask API\\\scriptsize AWS ECS Fargate};
+    \node[blk, fill=teal!12,   draw=teal!60!black]   (o) [right=of s] {Advisory\\\scriptsize 3 windows, 4 classes};
+    \node[blk, fill=gray!12,   draw=gray!70!black]   (m) [below=of t] {Monitoring\\\scriptsize drift, live macro-F1};
+    \draw[flow] (d) -- node[lab, above] {hourly\\data} (i);
+    \draw[flow] (i) -- node[lab, above] {valid\\rows} (f);
+    \draw[flow] (f) -- node[lab, above] {features\\+ labels} (t);
+    \draw[flow] (t) -- node[lab, above] {passing\\model} (r);
+    \draw[flow] (r) -- node[lab, above] {load at\\start-up} (s);
+    \draw[flow] (s) -- node[lab, above] {JSON +\\text} (o);
+    \draw[flow] (m) -- node[lab, right] {retrain\\decision} (t);
+    \draw[flow, dashed] (s) |- node[lab, above, pos=0.78] {metrics, logs} (m);
+    \draw[decorate, decoration={brace, amplitude=5pt, raise=3mm}, red!70!black, thick]
+         (t.north west) -- (r.north east)
+         node[midway, above=6mm, text=red!70!black, font=\scriptsize\itshape, align=center]
+         {quality gate: average macro-F1 $\geq$ 0.35\\and not worse than the champion};
+  \end{tikzpicture}}
+  \caption{Structure of the system. A model reaches the API only through the quality gate, and
+  monitoring decides when to retrain.}
+  \label{fig:pipeline}
+\end{figure}
+
+% =====================================================================
+\section{System architecture}
+\label{sec:architecture}
+% =====================================================================
+Figure~\ref{fig:architecture} (next page) shows where each part runs and how data, models and code move
+between the team machine, DagsHub, GitHub and AWS. The numbers in the figure match the list after it.
+
+\begin{landscape}
+\begin{figure}[p]
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    % ---------------- zones ----------------
+    \draw[zone, draw=gray!70!black, fill=gray!8]    (0,12.6)   rectangle (5.6,19.6);
+    \draw[zone, draw=blue!60!black, fill=blue!5]    (6.4,2.9)  rectangle (22.6,19.6);
+    \draw[zone, draw=violet!70!black, fill=violet!6] (23.4,12.6) rectangle (29.2,19.6);
+    \draw[zone, draw=black!70, fill=black!5]        (29.8,12.6) rectangle (34,19.6);
+    \draw[zone, draw=orange!80!black, fill=orange!8] (23.4,2.9) rectangle (34,12.0);
+    \draw[zone, draw=green!50!black, fill=green!6]  (0,2.9)    rectangle (5.6,12.0);
+    \node[anchor=west, font=\bfseries\normalsize, text=gray!70!black]   at (0.25,19.05) {External data};
+    \node[anchor=west, font=\bfseries\normalsize, text=blue!60!black]   at (6.65,19.05) {Team machine: Docker Compose + Minikube};
+    \node[anchor=west, font=\bfseries\normalsize, text=violet!70!black] at (23.65,19.05) {DagsHub (hosted)};
+    \node[anchor=west, font=\bfseries\normalsize, text=black!70]        at (30.05,19.05) {GitHub};
+    \node[anchor=west, font=\bfseries\normalsize, text=orange!80!black] at (23.65,11.45) {AWS ap-southeast-2};
+    \node[anchor=west, font=\bfseries\normalsize, text=green!50!black]  at (0.25,11.45) {Users};
+
+    % ---------------- external ----------------
+    \B{oaq}{2.8}{17.2}{4.6}{gray!70!black}{OpenAQ API v3}{18 Lahore stations}
+    \B{ome}{2.8}{14.4}{4.6}{gray!70!black}{Open-Meteo API}{Lahore weather, CC BY 4.0}
+
+    % ---------------- team machine ----------------
+    \B{ing}{10}{17.2}{6.6}{blue!60!black}{Airflow ingestion\_dag (hourly)}{fetch, merge, validate (pandera)}
+    \B{ret}{19}{17.2}{6.6}{blue!60!black}{Airflow retraining\_dag (daily)}{ground\_truth, drift, decide}
+    \B{fea}{10}{14.5}{6.6}{blue!60!black}{Feast feature store}{offline parquet + online SQLite}
+    \B{kfp}{19}{14.5}{6.6}{blue!60!black}{Kubeflow Pipelines (Minikube)}{preprocess, train, evaluate + gate}
+    \B{bat}{10}{11.9}{6.6}{blue!60!black}{batch\_predict (hourly)}{online features + \texttt{@champion}}
+    \B{dvc}{19}{11.9}{6.6}{blue!60!black}{DVC data versions}{data/raw, dvc.lock}
+    \B{fla}{10}{8.9}{6.6}{blue!60!black}{Flask API (gunicorn, Docker)}{/health /model-info /metrics /predict}
+    \B{k8s}{19}{8.9}{6.6}{blue!60!black}{Kubernetes on Minikube}{same image, 3 replicas, probes}
+    \B{pro}{9}{5.1}{4.0}{blue!60!black}{Prometheus}{scrapes /metrics, 15 s}
+    \B{gra}{14}{5.1}{4.0}{blue!60!black}{Grafana}{alert: error rate $>$ 5\%}
+    \B{dri}{19}{5.1}{4.0}{blue!60!black}{Drift + ground\_truth}{Evidently, performance.csv}
+
+    % ---------------- DagsHub, GitHub ----------------
+    \B{mlf}{26.3}{17.2}{4.6}{violet!70!black}{MLflow tracking}{experiments, metrics}
+    \B{reg}{26.3}{14.4}{4.6}{violet!70!black}{Model Registry}{alias \texttt{@champion}}
+    \B{git}{31.9}{17.2}{3.8}{black!70}{Git repository}{code, configs, .dvc}
+    \B{act}{31.9}{14.4}{3.8}{black!70}{GitHub Actions}{CI, Trivy, Deploy}
+
+    % ---------------- AWS ----------------
+    \B{ecr}{26.3}{9.9}{4.6}{orange!80!black}{ECR}{Docker image registry}
+    \B{ecs}{31.9}{9.9}{3.8}{orange!80!black}{ECS Fargate}{Flask API, public IP}
+    \B{sec}{26.3}{7.2}{4.6}{orange!80!black}{Secrets Manager}{DagsHub token}
+    \B{cwl}{31.9}{7.2}{3.8}{orange!80!black}{CloudWatch Logs}{/ecs/lahore-smog-api}
+    \B{s3}{28.7}{4.4}{9.2}{orange!80!black}{S3 bucket}{second DVC remote for the raw data}
+
+    % ---------------- users ----------------
+    \B{cli}{2.8}{9.2}{4.6}{green!50!black}{Client}{curl, app or browser}
+    \B{per}{2.8}{5.9}{4.6}{green!50!black}{Person at risk}{reads the advisory text}
+    \node[font=\scriptsize\itshape, text=black!60] at (2.8,3.6) {Not medical advice};
+
+    % ---------------- flows ----------------
+    \draw[flow] (oaq.east) -- (ing.west |- oaq.east);
+    \draw[flow] (ome.east) -- (ing.south west);
+    \node[num] at (6.0,17.8) {1};
+    \draw[flow] (ing) -- (fea);                  \node[num] at (10.5,15.85) {2};
+    \draw[flow] (fea) -- (bat);
+    \draw[flow] (ret) -- (kfp);                  \node[num] at (19.5,15.85) {4};
+    \draw[flow] (dvc) -- (kfp);
+    \draw[flow] (9,8.12) -- (9,5.88);
+    \draw[flow] (pro) -- (gra);
+    \draw[flow, violet!70!black] (ret.east) -- (mlf.west);
+    \draw[flow, violet!70!black] (kfp.east) -- node[tag, pos=0.45] {log} (mlf.south west |- 0,16.35);
+    % registry -> batch_predict (goes between the two rows of boxes)
+    \draw[flow, violet!70!black] (reg.west) -- ++(-0.6,0) |- (23.0,13.2) -- (14.5,13.2) |- (bat.east);
+    \node[num, fill=violet!70!black] at (21.0,13.2) {3};
+    \node[tag, text=violet!70!black] at (17.5,13.2) {load \texttt{@champion}};
+    % delivery
+    \draw[flow, black!70] (git) -- (act);
+    \draw[flow, black!70] (act.south west) -- (ecr.north east);   \node[num, fill=black!70] at (29.3,12.45) {5};
+    \draw[flow, orange!80!black] (ecr) -- (ecs);                   \node[num, fill=orange!80!black] at (29.5,10.5) {6};
+    \draw[flow, orange!80!black] (sec.east) -- (ecs.south west);
+    \draw[flow, orange!80!black] (ecs) -- (cwl);                   \node[num, fill=orange!80!black] at (32.4,8.55) {8};
+    \draw[flow, orange!80!black, dashed] (dvc.south east) -- (s3.west) node[tag, pos=0.45] {dvc push};
+    % users
+    \draw[flow, green!50!black] (cli) -- (per);
+    \draw[flow, green!50!black, dashed] (cli.east) -- (6.0,9.2) -- (6.0,2.3) -- (34.5,2.3) -- (34.5,9.9) -- (ecs.east);
+    \node[tag, text=green!50!black] at (20,2.3) {POST /predict to the ECS public IP};
+    \node[num, fill=green!50!black] at (14,2.3) {7};
+  \end{tikzpicture}}
+  \caption{Architecture and deployment. Solid arrows are data or control flow; dashed arrows are the
+  data push to S3 and the client requests.}
+  \label{fig:architecture}
+\end{figure}
+\end{landscape}
+
+\begin{enumerate}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Hourly ingestion.} The Airflow \texttt{ingestion\_dag} fetches OpenAQ and Open-Meteo data,
+        merges it by UTC hour and validates it. A station with no recent reading is skipped.
+  \item \textbf{Features.} Feature engineering builds the 23 past-only features and the three labels and writes
+        \texttt{features.parquet}, the Feast offline store. \texttt{materialize} copies the newest row of
+        each station to the online store.
+  \item \textbf{Models.} A Kubeflow run reads the offline store, trains the Logistic Regression baseline
+        and XGBoost, and logs them to MLflow on DagsHub. Only a model that passes the quality gate gets the
+        \texttt{@champion} alias; \texttt{batch\_predict} and the API load that alias.
+  \item \textbf{Daily decision.} The \texttt{retraining\_dag} scores past predictions, runs the drift check and
+        decides. If needed it versions the data (DVC) and starts a Kubeflow run.
+  \item \textbf{Delivery.} A push runs CI and the Trivy scans. The Deploy workflow builds the image, pushes it
+        to ECR and waits for manual approval in the GitHub Environment \texttt{production}.
+  \item \textbf{Run on AWS.} ECS Fargate pulls the image from ECR. The DagsHub token comes from Secrets Manager.
+  \item \textbf{Use.} A client sends \texttt{POST /predict} to the public IP of the ECS task and receives the
+        three categories and the advisory text.
+  \item \textbf{Observe.} The container logs go to CloudWatch. Locally, Prometheus and Grafana watch the same
+        API contract. The raw data is mirrored to DagsHub and S3 with DVC.
+\end{enumerate}
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}l X X@{}}
+    \toprule
+    \textbf{Layer} & \textbf{What it does} & \textbf{Implementation} \\
+    \midrule
+    Data ingestion & Hourly station readings and weather &
+      OpenAQ API v3 (18 stations), Open-Meteo (Lahore), merged by UTC hour; pandera validation;
+      raw files versioned with DVC (DagsHub and S3 remotes) \\
+    Features & Feature engineering and storage &
+      23 past-only features, 3 window labels from 5-hour PM$_{2.5}$ averages;
+      Feast offline store (parquet) and online store (SQLite) \\
+    Training & Train, evaluate, promote &
+      Kubeflow Pipelines on Minikube; Logistic Regression baseline and XGBoost in a
+      \texttt{MultiOutputClassifier}; MLflow tracking and registry on DagsHub \\
+    Serving & Predictions &
+      Flask with gunicorn in Docker on ECS Fargate; Kubernetes on Minikube (3 replicas);
+      BentoML service; hourly \texttt{batch\_predict} \\
+    Monitoring & Health, drift, accuracy &
+      Prometheus and Grafana (alert), CloudWatch Logs, Evidently drift check, ground-truth tracking \\
+    Delivery & CI/CD and security &
+      GitHub Actions: lint, tests, Docker build, Trivy scans, deploy to ECS after manual approval \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Layers of the system and their implementation.}
+\end{table}
+
+\textbf{Design decisions.}
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item \textbf{No leakage.} Features use only the present and the past, labels use the future, and the test
+        set is the last period of the data, split by time.
+  \item \textbf{Champion alias, not stages.} A model is promoted by moving the \texttt{champion} alias in the
+        MLflow registry. Rolling back moves the alias to the previous version.
+  \item \textbf{Manual steps where a mistake is costly.} Deploying to ECS needs approval, and a new model
+        reaches the running API only after a restart.
+  \item \textbf{Secrets outside Git.} Credentials live in \texttt{.env}, GitHub Secrets, AWS Secrets Manager or a
+        Kubernetes Secret. A test fails the build if a credential is committed.
+  \item \textbf{Reproducibility.} Every training run records the Git commit and the DVC data hash.
+\end{itemize}
+
+% =====================================================================
+\section{Data, labels and features}
+% =====================================================================
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}l X X@{}}
+    \toprule
+    \textbf{Source} & \textbf{Use} & \textbf{Licence and terms} \\
+    \midrule
+    OpenAQ API v3 & PM1, PM2.5, particle count, temperature and humidity from 18 allowlisted stations &
+      OpenAQ passes on provider data; each provider sets its own licence. Free API key, 60 requests per
+      minute and 2,000 per hour. Used for non-commercial coursework and credited as the source \\
+    Open-Meteo & 9 weather variables for one point in Lahore (31.5204, 74.3587) &
+      \textbf{CC BY 4.0, free for non-commercial use. Weather data by Open-Meteo.com.} \\
+    Punjab EPA, PAQI & Manual cross-checks only & No code and no stored data \\
+    US EPA 2024 PM$_{2.5}$ breakpoints & Class boundaries (\texttt{configs/risk\_thresholds.yaml}) &
+      Our own grouping into 4 classes \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Data sources and terms.}
+\end{table}
+
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item The feature table has 151,122 hourly rows from 27 May 2025 to 6 December 2026. Weather data starts in
+        January 2025. All timestamps are stored in UTC and converted to Pakistan time only when the advisory
+        text is written.
+  \item \textbf{Labels.} The category of the average PM$_{2.5}$ over 5 future hours, for three windows, using
+        US EPA 2024 breakpoints grouped into four classes: Safe up to 35.4, Caution 35.5 to 55.4,
+        Unhealthy 55.5 to 125.4, Hazardous 125.5 and above ($\mu$g/m$^3$). A window needs at least 3 of
+        5 readings. These are 24-hour breakpoints applied to 5-hour averages, which is an approximation.
+  \item \textbf{Features (23).} Recent history (lags and rolling means of PM$_{2.5}$), calendar (hour, day of
+        week, month), sine and cosine of wind direction, and station and weather variables observed at time $t$.
+  \item PM10 and modelled gases are not used: only 1 of 22 stations reports PM10.
+\end{itemize}
+
+\textbf{Station availability.} On 7 December 2026 only 9 of the 18 stations had recent data. Eight stopped
+reporting between 19 and 26 November (the OpenAQ API itself shows the same last reading), and most of the
+others stopped on 5 December. The pipeline's freshness rule (skip a station with no reading for 7 days)
+handled this as designed. For one station, Kahna Hospital, OpenAQ shows readings to 5 December while our
+stored data stops on 30 November; we did not find the cause.
+
+% =====================================================================
+\section{Implementation, step by step}
+% =====================================================================
+This section follows the order in which the system was built. Each step says what was done, what it
+produces and shows the evidence.
+
+\subsection{Step 1: Repository, CI and branch rules}
+The repository has a fixed structure (\texttt{src/}, \texttt{configs/}, \texttt{tests/}, \texttt{dags/},
+\texttt{docs/}). GitHub Actions runs \texttt{ruff} and \texttt{pytest} and builds the Docker image on every
+push and pull request. Merging to \texttt{main} needs a pull request with one approval and green CI.
+\ev{8.1_ci_pass.png}{0.9}{CI passing on a pull request (lint, tests and Docker build).}
+
+\subsection{Step 2: Data versioning with DVC}
+Raw data is tracked with DVC and stored on two remotes (DagsHub and S3), so a code version and the matching
+data version can always be restored. The reproducibility demo checks out an old commit, pulls its data and
+shows the same data hash.
+\ev{2.3_reproducibility_demo.png}{0.75}{DVC reproducibility demo: after checkout the data matches the commit
+(1,225 files, the same hash).}
+
+\subsection{Step 3: Hourly ingestion}
+The Airflow \texttt{ingestion\_dag} runs every hour: \texttt{fetch\_openaq}, \texttt{fetch\_weather},
+\texttt{merge}, then \texttt{validate} (pandera checks ranges and freshness; a failed validation skips the
+later tasks), then \texttt{build\_features}, \texttt{materialize} and \texttt{batch\_predict}.
+\ev{7.1_ingestion_dag.png}{0.95}{The ingestion DAG in Airflow.}
+
+\subsection{Step 4: Labels, features and the feature store}
+Risk labelling turns future 5-hour averages into the four classes. The first labelling run turned 176,967 merged
+rows into 161,104 labelled rows, and every class has at least 5\% of the rows in every window. Feature
+engineering uses only the past. Feast serves the same features offline (for training) and online (for
+prediction), and tests check the columns, the number of rows, missing values and that retrieved values match
+the input.
+\ev{3.1_class_balance.png}{0.95}{Class balance of the labels in each window, with the label tests passing
+(15 tests).}
+\ev{4.2_offline_retrieval.png}{0.95}{Feast offline retrieval tests passing.}
+
+\subsection{Step 5: Training, tuning and tracking}
+Two models are trained: a Logistic Regression baseline and XGBoost, tuned over a small grid (learning rate,
+depth, number of trees). Every run is logged to MLflow on DagsHub with its metrics, the Git commit and the
+DVC data hash. The best tuned XGBoost (learning rate 0.1, depth 3, 300 trees) scored 0.449 average
+macro-F1 and became the first champion.
+\ev{5.2_tuning_runs.png}{0.95}{MLflow experiment on DagsHub: the baseline and the tuning runs, sorted by average
+macro-F1.}
+
+\subsection{Step 6: The Kubeflow pipeline}
+Training runs as a Kubeflow pipeline on Minikube with three steps: preprocess, train and evaluate. The Airflow
+\texttt{retraining\_dag} can start it.
+\ev{7.2_kubeflow_pipeline.png}{0.9}{Kubeflow pipeline run (preprocess, train, evaluate).}
+\ev{7.3_kfp_triggered_by_airflow.png}{0.9}{A Kubeflow run started by Airflow.}
+
+\subsection{Step 7: The API}
+The Flask API loads the \texttt{@champion} model once at start-up and serves \texttt{GET /health},
+\texttt{GET /model-info}, \texttt{GET /metrics} and \texttt{POST /predict}. Invalid input returns 400. A BentoML
+service offers the same contract. Docker Compose starts the API together with Prometheus and Grafana.
+\ev{8.2_flask_api.png}{0.9}{The API answering requests.}
+\ev{8.3_local_run.png}{0.95}{Docker Compose: the API, Grafana and Prometheus running; \texttt{/health} and
+\texttt{/model-info} return 200 and the log shows the model version on every request.}
+\ev{8.4_bentoml.png}{0.9}{The BentoML service.}
+
+\subsection{Step 8: Deployment to AWS}
+The image is stored in ECR and run on ECS Fargate in \texttt{ap-southeast-2} (0.25 vCPU, 1 GiB, a public IP,
+one security group that allows only the API port). The DagsHub login is kept in AWS Secrets Manager and the
+GitHub secrets hold the AWS keys. A budget of 5 USD per month guards the cost. There is no authentication and
+no HTTPS because this is a demonstration endpoint. The Deploy workflow builds the image, pushes it to ECR and
+waits for approval in the GitHub Environment \texttt{production} before updating the service.
+\ev{9.1_ecr.png}{0.9}{The ECR repository with the pushed image.}
+\ev{9.1_github_secrets.png}{0.9}{GitHub Actions secrets (names only, values are hidden).}
+\ev{9.1_budget.png}{0.95}{AWS monthly budget of 5 USD.}
+\ev{8.5_deploy_run.png}{0.9}{A Deploy workflow run.}
+\ev{8.5_ecs_new_task.png}{0.95}{ECS replaced the old task (task definition 1) with a new one (task definition 2)
+after the deployment.}
+
+The live endpoint was tested on 6 December 2026:
+\begin{verbatim}
+GET  /health      -> {"status":"ok"}                                        HTTP 200
+GET  /model-info  -> {"model_name":"lahore-smog-risk","model_version":"1",
+                      "metrics":{"avg_macro_f1":0.4493...}}                 HTTP 200
+POST /predict     -> {"advisory":"3 PM-5 AM: Hazardous - stay indoors.
+                      This is not medical advice.","forecasts":[...]}       HTTP 200
+POST /predict {"station_id":1}
+                  -> {"error":"missing fields in body: features, timestamp"} HTTP 400
+\end{verbatim}
+
+\subsection{Step 9: Kubernetes}
+The same image runs on Minikube with readiness and liveness probes and a Kubernetes Secret. It was scaled to
+3 replicas, and a deleted pod was replaced automatically.
+\ev{9.3_k8s_pods.png}{0.6}{Three replicas of the API running on Kubernetes.}
+
+\subsection{Step 10: Monitoring}
+The API exposes request, error, latency and invalid-request counters with a \texttt{model\_version} label.
+Prometheus scrapes them every 15 seconds and Grafana shows them. A Grafana alert fires when the error rate is
+above 5\% for 5 minutes. The API logs go to CloudWatch. The drift check compares the last 7 days with the
+training data using Evidently.
+\ev{10.2_grafana_dashboard.png}{0.95}{Grafana dashboard for the API.}
+\ev{10.2_grafana_alert.png}{0.95}{The Grafana alert firing during the demonstration.}
+\ev{10.4_cloudwatch_logs.png}{0.95}{CloudWatch log group \texttt{/ecs/lahore-smog-api}.}
+
+On real data the drift check returned \textbf{True}: 19 of 20 features had drifted between the training data
+(141,720 rows, 27 May 2025 to 31 October 2026) and one week in November (2,322 rows). The change of season
+explains most of this.
+
+\subsection{Step 11: Ground truth and daily retraining}
+\texttt{ground\_truth} compares past predictions with the PM$_{2.5}$ that actually followed, once the 15-hour
+windows have ended, and writes \texttt{performance.csv} and an MLflow run in the \texttt{monitoring}
+experiment. The daily \texttt{retraining\_dag} runs ground truth, the drift check and a \texttt{decide} step,
+then versions the data and triggers Kubeflow. The run continues only if there is drift, the live macro-F1 is
+below the gate, it is the weekly day, or someone started it by hand.
+\ev{7.3_retraining_dag.png}{0.9}{The retraining DAG: ground\_truth, drift\_check, decide, version\_data,
+trigger\_kfp.}
+\ev{10.5_airflow_retraining_runs.png}{0.95}{Airflow runs of the retraining DAG: ground\_truth, drift\_check and
+decide succeeded.}
+\ev{10.5_dagshub_replay_run.png}{0.95}{The ground-truth run logged in the MLflow experiment
+\texttt{monitoring}.}
+
+\subsection{Step 12: Security and governance}
+Trivy scans the Docker image and \texttt{requirements.txt} in CI and fails the build on HIGH or CRITICAL
+findings that have a fix. 56 older findings are accepted, each group with a written reason in
+\texttt{.trivyignore}; a new finding still fails the build. A test fails the build if a credential-shaped value
+or a tracked \texttt{.env} appears in Git. The details of the quality gate, the comparison and the rollback are
+in Section~\ref{sec:governance}.
+\ev{11.1_trivy_ci_green.png}{0.9}{The Security workflow (Trivy) passing.}
+\ev{11_main_ci_green.png}{0.9}{CI, Security and Deploy runs on the \texttt{main} branch.}
+
+% =====================================================================
+\section{Model choice and results}
+\label{sec:results}
+% =====================================================================
+Exactly two models, both wrapped in scikit-learn's \texttt{MultiOutputClassifier} (3 outputs, 4 classes each),
+so there is one model file, one registry entry and one gate:
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Baseline:} \texttt{StandardScaler} plus \texttt{LogisticRegression}, a simple sanity check.
+  \item \textbf{Main:} \texttt{XGBClassifier}, tuned over a small grid. It handles non-linear interactions
+        between pollutant, weather and lag features.
+\end{itemize}
+
+\textbf{Metric.} Each window's classes are imbalanced, so plain accuracy would reward always predicting the
+majority class. Macro-F1 gives every class equal weight. The three windows are averaged into one number,
+\texttt{avg\_macro\_f1}, the single pass/fail score.
+
+\textbf{Split.} The test set is the last 14 days of data, with a 1-day gap before it. This is a forecasting
+problem, so training on future rows and testing on the past would leak information. The gap keeps the 15-hour
+label lookahead strictly on one side.
+
+\textbf{Quality gate.} A candidate is registered and receives the \texttt{champion} alias only if (1) its
+average macro-F1 is at least 0.35 (lowered from 0.50 because the best candidates scored about 0.45) and
+(2) it is at least as good as the current champion. A model that fails is never registered.
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}X X c X@{}}
+    \toprule
+    \textbf{Model} & \textbf{Test data} & \textbf{avg macro-F1} & \textbf{Notes} \\
+    \midrule
+    Logistic Regression baseline & last 14 days at the time (to mid-November) & 0.364 & \\
+    XGBoost, default settings & same & 0.435 & \\
+    \textbf{XGBoost, best tuned (champion v1)} & same & \textbf{0.449} &
+      per window 0.546, 0.402, 0.400; accuracy 0.877, 0.828, 0.818 \\
+    XGBoost retrained later & same period (mid-November) & 0.428 &
+      \textbf{Rejected by the gate} (below 0.449); nothing registered \\
+    XGBoost retrained to 5 December (v2) & 22 Nov to 5 Dec & 0.526 & see Section~\ref{sec:governance} \\
+    Champion v1 on that same split & 22 Nov to 5 Dec & 0.535 & v1 is slightly better than v2 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Model scores. The score depends on the test period, so each row says which data it was measured on.}
+\end{table}
+
+XGBoost beat the baseline in every comparison, which supports the choice of the main model. Accuracy is high
+(0.8 to 0.9) mostly because the majority class dominates, so macro-F1 is the number to read.
+
+% =====================================================================
+\section{Monitoring evidence}
+% =====================================================================
+Each source of monitoring evidence is labelled with what it is:
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}l l l X@{}}
+    \toprule
+    \textbf{Evidence} & \textbf{Sample} & \textbf{Result} & \textbf{Kind} \\
+    \midrule
+    \texttt{10.5\_ground\_truth.txt} & 2,322 predictions, 8--15 Nov & F1 0.442, acc. 0.805 &
+      \textbf{Backtest} from stored features, not live \\
+    \texttt{10.5\_replay\_run.txt} & 748 predictions, 30 Nov--5 Dec & F1 0.648, acc. 0.978 &
+      \textbf{Replay}: the real \texttt{batch\_predict} code run hour by hour afterwards; real data, but not
+      live. About 97\% of the actual windows were Hazardous, so accuracy is mostly the majority class \\
+    DagsHub monitoring run & 9 predictions & F1 0.824 & From \texttt{batch\_predict}, but tiny; the value is
+      not meaningful \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Monitoring evidence and what kind it is.}
+\end{table}
+
+A multi-day live run was not possible at the end of the project because most stations had stopped
+reporting on 5 December, so the replay is the main evidence that scoring works on a real sample.
+
+% =====================================================================
+\section{Governance, rollback and security}
+\label{sec:governance}
+% =====================================================================
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Approval gates.} Pull requests need one approval and green CI; ECS deploys need approval in
+        \texttt{production}; rolling out a model or rolling back is manual.
+  \item \textbf{Candidate against champion.} \texttt{governance/model\_comparison.py} scores both models on
+        the same test split and reports WOULD PASS or WOULD FAIL.
+  \item \textbf{Tests and lint.} 138 tests pass (2 skip where \texttt{git} is not installed) and \texttt{ruff}
+        is clean.
+\end{itemize}
+
+\textbf{A failed gate (real registry, 7 December 2026).} A newly trained XGBoost candidate scored 0.428
+against the champion's 0.449. The gate rejected it, nothing was registered and the champion stayed:
+\begin{verbatim}
+window           cand F1  champ F1
+risk_0_5h         0.5135    0.5456
+risk_5_10h        0.3819    0.4019
+risk_10_15h       0.3892    0.4004
+average F1        0.4282    0.4493
+Verdict: WOULD FAIL the gate -> champion stays
+INFO Quality gate FAILED -> champion unchanged
+Registry after the run: aliases {'champion': '1'}, versions ['1'].
+\end{verbatim}
+
+\textbf{A rollback (real registry, 7 December 2026).} Retraining on data up to 7 December produced v2, and
+\texttt{evaluate.py} promoted it because it compares with v1's \emph{logged} score (0.4493), which was
+measured on an older split. Scored on the same new split, v1 reached 0.5347 and v2 0.5264, so v2 was the worse
+model. The comparison script showed this, and \texttt{governance/rollback.py} moved the alias back:
+\begin{verbatim}
+$ python -m governance.rollback --dry-run
+INFO DRY RUN: would move lahore-smog-risk@champion from version 2 to version 1
+$ python -m governance.rollback
+INFO ROLLED BACK lahore-smog-risk@champion: version 2 -> version 1
+registry now: aliases {'champion': '1'};  v1 tags {'rolled_back_from': '2'}
+\end{verbatim}
+The running services load \texttt{@champion} at start-up, so ECS and Kubernetes need a restart to use the
+restored model.
+
+\textbf{Known weakness of the gate.} Because the gate compares with the champion's logged score, a champion
+measured on an easier or older period can block a better model, or let a worse one through, as happened with
+v2. The fix is to recompute the champion on the current split inside the gate, which is what the comparison
+script already does; building it into \texttt{evaluate.py} is the next improvement.
+
+% =====================================================================
+\section{Automated and manual steps}
+% =====================================================================
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}X l@{}}
+    \toprule
+    \textbf{Step} & \textbf{Automatic or manual} \\
+    \midrule
+    Hourly ingestion, validation, features, batch prediction & Automatic (Airflow) \\
+    Daily ground truth, drift check, retrain decision & Automatic (Airflow) \\
+    Training, evaluation, quality gate, promotion to \texttt{@champion} & Automatic, only if the gate passes \\
+    CI checks and Trivy scans on every push and pull request & Automatic \\
+    Merging to \texttt{main} & Manual (pull request with approval) \\
+    Deploying to ECS & Manual approval \\
+    Rolling out a new model to the running API, rollback & Manual \\
+    Stopping the ECS task and AWS teardown at the end & Manual \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Automated and manual steps.}
+\end{table}
+
+% =====================================================================
+\section{Limitations}
+% =====================================================================
+\begin{enumerate}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Not medical advice.} The advisory is a rough guide from a student project and knows nothing
+        about the person reading it.
+  \item \textbf{Low-cost sensors read high in humid air}, so foggy winter days can look worse than they are.
+        We do not correct for this.
+  \item \textbf{Station placement bias.} The stations are concentrated in some neighbourhoods; areas without a
+        station may differ from the prediction.
+  \item \textbf{24-hour breakpoints on 5-hour averages} is an approximation: a short spike can be labelled
+        Unhealthy when the 24-hour figure would be lower.
+  \item \textbf{Modest accuracy.} Average macro-F1 is about 0.45 to 0.53 depending on the test period, and the
+        gate minimum was lowered from 0.50 to 0.35. Safe is the smallest class (about 18\% of the rows), and
+        longer horizons are less reliable.
+  \item \textbf{Short history.} Station data starts in May 2025, so there is one full smog season plus the start
+        of the next.
+  \item \textbf{Weather is observed, not forecast}, and comes from a single point for the whole city.
+  \item \textbf{Station outages.} Half of the stations have been offline for weeks and most others stopped on
+        5 December, which limits predictions and live evidence.
+  \item \textbf{Public demo API} with no login and no HTTPS, and an IP that changes whenever the task restarts.
+  \item \textbf{Known defects.} \texttt{/predict} returns 500 instead of 400 for a timestamp near the year 2262;
+        the quality gate compares with a logged champion score (Section~\ref{sec:governance}); and the drift
+        check returns True because of the season, so the daily DAG would decide to retrain on most days in
+        smog season.
+\end{enumerate}
+
+% =====================================================================
+\section{Ethics and licensing}
+% =====================================================================
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item The system handles only environmental data: no personal data is collected, stored or shown, and the API
+        does not log request values.
+  \item Predictions can be wrong in both directions. We state the model's weakness, show the model version in
+        every response, and add the disclaimer to every advisory.
+  \item Open-Meteo is credited under CC BY 4.0. OpenAQ is credited as the data source; its providers' licences
+        apply and should be checked again before any commercial use.
+  \item Punjab EPA and PAQI figures were used only by hand, never copied into the repository or the training data.
+\end{itemize}
+
+% =====================================================================
+\section{Hugging Face}
+% =====================================================================
+We do not use Hugging Face. The assignment asks for it only where appropriate, for example text problems.
+Ours is a tabular classification problem on sensor and weather data, so there is no pre-trained language or
+vision model to reuse, and adding one would add a tool without a benefit. This is a deliberate decision, in
+line with the project rule to build the simplest thing that meets the requirements.
+
+% =====================================================================
+\section{Team and responsibilities}
+% =====================================================================
+The work was divided into modules in the project plan. Each member was responsible for the modules below.
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}l X@{}}
+    \toprule
+    \textbf{Member} & \textbf{Modules} \\
+    \midrule
+    \textbf{Mahnoor} & 1.3 validation, 2.2 DVC, 3.1 risk labelling, 4.2 Feast offline store, 5.2 XGBoost and
+      tuning, 6.1 data tests, 7.2 Kubeflow pipeline, 8.2 Flask API, 8.4 BentoML, 9.2 ECS Fargate,
+      10.1 Prometheus, 10.4 CloudWatch, 11.4 governance and rollback \\
+    \textbf{Fatima} & 1.1 OpenAQ ingestion, 3.2 feature engineering, 4.3 online store and batch prediction,
+      5.1 baseline model, 6.3 API tests, 7.1 Airflow and ingestion DAG, 8.3 Docker and Compose, 8.5 CD workflow,
+      9.3 Kubernetes, 10.3 drift check, 10.5 ground truth, 11.1 Trivy \\
+    \textbf{Faryal} & 1.2 weather ingestion, 2.1 repository setup, 3.3 advisory text, 4.1 Feast repo,
+      5.3 evaluation and registry, 6.2 model tests, 7.3 retraining DAG, 8.1 CI, 9.1 AWS setup, 9.4 S3,
+      10.2 Grafana, 11.2 secrets, 11.3 risk and ethics \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Module responsibilities from the project plan.}
+\end{table}
+
+% =====================================================================
+\section{Reproduction}
+% =====================================================================
+\texttt{README.md} has the setup, the environment variable names, the commands and the AWS teardown steps.
+\texttt{docker compose up --build} starts the API, Prometheus, Grafana and Airflow. The screenshots and logs
+used in this report are in \texttt{docs/evidence/}, and the design documents are in \texttt{docs/}
+(model selection, governance, risk assessment, secrets, AWS deployment, Kubernetes, BentoML).
+
+\end{document}

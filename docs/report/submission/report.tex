@@ -394,6 +394,7 @@ reviewer has not been added to that environment yet.
 \ev{9.1_github_secrets.png}{0.9}{GitHub Actions secrets (names only, values are hidden).}
 \ev{9.1_budget.png}{0.95}{AWS monthly budget of 5 USD.}
 \ev{9.4_s3_bucket.png}{0.95}{The S3 bucket used as the second DVC remote (Sydney region).}
+\ev{9.4_s3_dvc_files.png}{0.95}{The DVC data in the S3 bucket, stored by hash under \texttt{dvc/files/md5}.}
 \ev{8.5_deploy_run.png}{0.9}{A Deploy workflow run.}
 \ev{8.5_ecs_new_task.png}{0.95}{ECS replaced the old task (task definition 1) with a new one (task definition 2)
 after the deployment.}
@@ -422,6 +423,7 @@ training data using Evidently.
 \ev{10.2_grafana_dashboard.png}{0.95}{Grafana dashboard for the API.}
 \ev{10.2_grafana_alert.png}{0.95}{The Grafana alert firing during the demonstration.}
 \ev{10.4_cloudwatch_logs.png}{0.95}{CloudWatch log group \texttt{/ecs/lahore-smog-api}.}
+\ev{10.4_ecs_cpu_memory.png}{0.95}{ECS CPU and memory metrics in CloudWatch (account number hidden). CPU peaks at the deployments, when a new task starts; memory stays near 23 per cent.}
 
 On real data the drift check returned \textbf{True}: 19 of 20 features had drifted between the training data
 (141,720 rows, 27 May 2025 to 31 October 2026) and one week in November (2,322 rows). The change of season

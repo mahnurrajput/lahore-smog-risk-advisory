@@ -121,6 +121,8 @@ The image is stored in ECR and run on ECS Fargate in `ap-southeast-2` (0.25 vCPU
 
 ![S3 bucket used as the second DVC remote (Sydney region)](docs/evidence/9.4_s3_bucket.png)
 
+![The DVC data in the S3 bucket, stored by hash under dvc/files/md5.](docs/evidence/9.4_s3_dvc_files.png)
+
 ![A Deploy workflow run](docs/evidence/8.5_deploy_run.png)
 
 ![ECS replaced the old task with a new one after the deployment](docs/evidence/8.5_ecs_new_task.png)
@@ -150,6 +152,8 @@ The API exposes request, error, latency and invalid-request counters with a `mod
 ![The Grafana alert firing during the demonstration](docs/evidence/10.2_grafana_alert.png)
 
 ![CloudWatch log group /ecs/lahore-smog-api](docs/evidence/10.4_cloudwatch_logs.png)
+
+![ECS CPU and memory metrics in CloudWatch (account number hidden). CPU peaks at the deployments, when a new task starts; memory stays near 23 percent.](docs/evidence/10.4_ecs_cpu_memory.png)
 
 On real data the drift check returned **True**: 19 of 20 features had drifted between the training data (141,720 rows, 27 May 2025 to 31 October 2026) and one week in November (2,322 rows). The change of season explains most of this.
 

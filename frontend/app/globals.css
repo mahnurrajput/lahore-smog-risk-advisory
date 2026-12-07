@@ -1,0 +1,32 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, "Segoe UI", sans-serif; background: #eef2f6; color: #1f2937; line-height: 1.5; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 16px; }
+header { background: linear-gradient(135deg, #1e3a5f, #4b6b8a 60%, #8a8f98); color: #fff; padding: 36px 0 56px; }
+header h1 { margin: 0 0 8px; font-size: 2rem; }
+header p { margin: 0; max-width: 640px; font-size: 1.05rem; }
+main { margin-top: -32px; padding-bottom: 32px; }
+.panel { background: #fff; border-radius: 14px; padding: 18px 20px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08); margin-bottom: 16px; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.steps b { display: block; }
+.steps span { color: #64748b; font-size: 0.92rem; }
+h2 { font-size: 1.2rem; margin: 28px 0 10px; }
+label { display: block; margin-bottom: 8px; font-weight: 600; }
+select { width: 100%; padding: 12px; font-size: 1rem; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; }
+.reading { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; margin-top: 14px; }
+.value { font-size: 2.6rem; font-weight: 700; }
+.value small { font-size: 0.9rem; font-weight: 500; color: #64748b; }
+.muted { color: #64748b; font-size: 0.92rem; }
+.error { color: #a8201a; font-weight: 600; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.card { color: #fff; border-radius: 16px; padding: 18px; text-align: center; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.15); }
+.card h3 { margin: 4px 0; font-size: 1.5rem; }
+.card p { margin: 0 0 10px; }
+.card small { opacity: 0.9; }
+.when { font-weight: 600; display: block; }
+.icon { font-size: 2.6rem; display: block; margin-top: 6px; }
+.advisory { background: #fff; border-left: 6px solid #1e3a5f; border-radius: 12px; padding: 16px 18px; font-size: 1.1rem; font-weight: 600; }
+.legend { display: grid; grid-template-columns: 16px 100px 110px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #eef2f6; }
+.dot { width: 14px; height: 14px; border-radius: 50%; }
+footer { text-align: center; margin-top: 24px; }
+footer p { margin: 4px 0; }
+@media (max-width: 560px) { .legend { grid-template-columns: 16px 1fr 1fr; } .legend span:last-child { grid-column: 2 / -1; } }

@@ -289,6 +289,15 @@ The work was divided into modules in the project plan. Each member was responsib
 | **Fatima** | 1.1 OpenAQ ingestion, 3.2 feature engineering, 4.3 online store and batch prediction, 5.1 baseline model, 6.3 API tests, 7.1 Airflow and ingestion DAG, 8.3 Docker and Compose, 8.5 CD workflow, 9.3 Kubernetes, 10.3 drift check, 10.5 ground truth, 11.1 Trivy |
 | **Faryal** | 1.2 weather ingestion, 2.1 repository setup, 3.3 advisory text, 4.1 Feast repo, 5.3 evaluation and registry, 6.2 model tests, 7.3 retraining DAG, 8.1 CI, 9.1 AWS setup, 9.4 S3, 10.2 Grafana, 11.2 secrets, 11.3 risk and ethics |
 
+### Contribution statement: Faryal
+
+My work covered these parts of the project:
+
+- **Data and features:** weather ingestion from Open-Meteo, the advisory text that turns the predicted categories into plain language, the Feast feature repository, and the feature store documentation and tests.
+- **Models:** evaluation and the model registry, including the quality gate that decides whether a model becomes the champion, and the model tests.
+- **Automation:** the daily retraining DAG in Airflow and the CI workflow in GitHub Actions.
+- **Cloud and operations:** the AWS setup (access policy and budget), the S3 storage for data versions, the Grafana dashboard and alert, secrets management, and the risk and ethics assessment.
+
 ## 13. Reproduction
 
 `README.md` has the setup, the environment variable names, the commands and the AWS teardown steps. `docker compose up --build` starts the API, Prometheus, Grafana and Airflow. The screenshots and logs used in this report are in `docs/evidence/`, and the design documents are in `docs/` (model selection, governance, risk assessment, secrets, AWS deployment, Kubernetes, BentoML).

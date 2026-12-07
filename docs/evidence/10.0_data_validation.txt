@@ -1,0 +1,4 @@
+Spec 3.12 - data-quality checks on the real merged data
+$ python -m src.data.validate --no-freshness
+2026-12-07 20:03:41,173 WARNING Dropped 1993 rows (1993 with pm1 and pm25 both missing, 0 with boundary_layer_height, wind_speed_10m and relative_humidity_2m all missing). Per station: {4515157: 906, 4527306: 355, 4609353: 339, 4699919: 263, 4700982: 130}
+2026-12-07 20:03:41,187 INFO Validation PASSED: 182449 rows in, 180456 rows out

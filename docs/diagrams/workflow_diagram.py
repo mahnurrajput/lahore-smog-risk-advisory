@@ -127,15 +127,15 @@ lane(1, 16, "C. Running system and monitoring", RUN, tx=19)
 X = [15, 43, 71, 99, 127, 155]
 box(X[0], 73, "Push / pull request", "feature branch", CODE)
 box(X[1], 73, "CI + security", "ruff, pytest, Docker build\nTrivy scan", CODE)
-box(X[2], 73, "Review and merge", "approval + green checks\nmerge to main", CODE)
+box(X[2], 73, "Review and merge", "pull request, green CI\nmerge to main", CODE)
 box(X[3], 73, "Deploy workflow", "build image\npush to ECR", CODE)
-box(X[4], 73, "Manual approval", "GitHub Environment\n'production'", CODE)
+box(X[4], 73, "production env", "deploy job\n(no reviewer yet)", CODE)
 box(X[5], 73, "ECS rollout", "Fargate service\nnew task", CODE)
 for a, b in zip(X, X[1:]):
     arrow((a + 11.5, 73), (b - 11.5, 73))
 
 box(X[0], 44, "decide (daily)", "drift, low macro-F1,\nweekly or manual", MODEL)
-box(X[1], 44, "version_data", "dvc add / push\nDagsHub + S3", MODEL)
+box(X[1], 44, "validate + version", "validate_data, then\ndvc push (DagsHub, S3)", MODEL)
 box(X[2], 44, "Train (Kubeflow)", "preprocess, train\nbaseline + XGBoost", MODEL)
 box(X[3], 44, "Evaluate + gate", "macro-F1 >= 0.35 and\n>= champion", MODEL)
 box(X[4], 44, "@champion", "register in MLflow\nmove the alias", MODEL)

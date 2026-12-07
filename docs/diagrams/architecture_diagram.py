@@ -297,7 +297,7 @@ flows = [
     "2  Features: built (23 past-only features, 3 labels), written to Feast offline store, newest row per station to the online store.",
     "3  Models: Kubeflow trains Logistic Regression and XGBoost, logs to MLflow (DagsHub); only a model passing the gate gets @champion.",
     "4  Daily: retraining_dag scores past predictions, runs the drift check and decides; if needed it versions data and starts Kubeflow.",
-    "5  Delivery: a push runs CI and Trivy; Deploy builds the image and pushes it to ECR; the production environment needs manual approval.",
+    "5  Delivery: a push runs CI and Trivy; Deploy builds the image and pushes it to ECR; it then deploys through the production environment.",
     "6  ECS pulls the image from ECR; the DagsHub token comes from Secrets Manager. 7  Clients call POST /predict on the ECS public IP.",
     "8  The container logs go to CloudWatch; locally Prometheus and Grafana watch the same API contract. Raw data is mirrored to DagsHub and S3 (DVC).",
 ]

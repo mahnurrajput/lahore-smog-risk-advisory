@@ -27,7 +27,7 @@ Numbered flows in the figure:
 2. **Features.** Feature engineering builds the 23 past-only features and the three labels and writes `features.parquet`, the Feast offline store. `materialize` copies the newest row of each station to the online store.
 3. **Models.** A Kubeflow run reads the offline store, trains the Logistic Regression baseline and XGBoost, and logs them to MLflow on DagsHub. Only a model that passes the quality gate gets the `@champion` alias; `batch_predict` and the API load that alias.
 4. **Daily decision.** The `retraining_dag` scores past predictions, runs the drift check and decides. If needed it versions the data (DVC) and starts a Kubeflow run.
-5. **Delivery.** A push runs CI and the Trivy scans. The Deploy workflow builds the image, pushes it to ECR and waits for manual approval in the GitHub Environment `production`.
+5. **Delivery.** A push runs CI and the Trivy scans. The Deploy workflow builds the image, pushes it to ECR and deploys it to ECS through the GitHub Environment `production`. No required reviewer is configured yet, so a green CI run on `main` deploys automatically.
 6. **Run on AWS.** ECS Fargate pulls the image from ECR. The DagsHub token comes from Secrets Manager.
 7. **Use.** A client sends `POST /predict` to the public IP of the ECS task and receives the three categories and the advisory text.
 8. **Observe.** The container logs go to CloudWatch. Locally, Prometheus and Grafana watch the same API contract. The raw data is mirrored to DagsHub and S3 with DVC.
@@ -39,13 +39,13 @@ Numbered flows in the figure:
 | Training | Train, evaluate, promote | Kubeflow Pipelines on Minikube; Logistic Regression baseline and XGBoost in a `MultiOutputClassifier`; MLflow tracking and registry on DagsHub |
 | Serving | Predictions | Flask with gunicorn in Docker on ECS Fargate; Kubernetes on Minikube (3 replicas); BentoML service; hourly `batch_predict` |
 | Monitoring | Health, drift, accuracy | Prometheus and Grafana (alert), CloudWatch Logs, Evidently drift check, ground-truth tracking |
-| Delivery | CI/CD and security | GitHub Actions: lint, tests, Docker build, Trivy scans, deploy to ECS after manual approval |
+| Delivery | CI/CD and security | GitHub Actions: lint, tests, Docker build, Trivy scans, automatic deploy to ECS |
 
 The workflow below shows how a change moves through the system. A code push is checked and deployed; a new model comes from the daily retraining decision, not from a push.
 
 ![Workflow: push, CI, train, gate, deploy, monitor, retrain](docs/workflow_diagram.png)
 
-**Design decisions.** No leakage (features use the present and past, labels the future, the test set is the last period). A model is promoted by moving the `champion` alias, and a rollback moves it back. Deploying to ECS needs manual approval, and a new model reaches the running API only after a restart. Secrets stay outside Git, and a test fails the build if one is committed. Every training run records the Git commit and the DVC data hash.
+**Design decisions.** No leakage (features use the present and past, labels the future, the test set is the last period). A model is promoted by moving the `champion` alias, and a rollback moves it back. Rollbacks are started by hand, and a new model reaches the running API only after a restart. Secrets stay outside Git, and a test fails the build if one is committed. Every training run records the Git commit and the DVC data hash.
 
 ## 3. Data, labels and features
 
@@ -66,7 +66,9 @@ The workflow below shows how a change moves through the system. A code push is c
 ## 4. Implementation, step by step
 
 ### Step 1: Repository, CI and branch rules
-The repository has a fixed structure (`src/`, `configs/`, `tests/`, `dags/`, `docs/`). GitHub Actions runs `ruff` and `pytest` and builds the Docker image on every push and pull request. Merging to `main` needs a pull request with one approval and green CI.
+The repository has a fixed structure (`src/`, `configs/`, `tests/`, `dags/`, `docs/`). GitHub Actions runs `ruff` and `pytest` and builds the Docker image on every push and pull request. The team merges through pull requests with CI checks; branch protection is not enabled on `main`, so this is a working rule that GitHub does not enforce.
+
+A failed CI gate happened during the project: lint errors failed the run and the Docker build was skipped (`docs/evidence/8.1_ci_fail.txt`).
 
 ![CI passing on a pull request](docs/evidence/8.1_ci_pass.png)
 
@@ -76,7 +78,7 @@ Raw data is tracked with DVC and stored on two remotes (DagsHub and S3), so a co
 ![DVC reproducibility demo](docs/evidence/2.3_reproducibility_demo.png)
 
 ### Step 3: Hourly ingestion
-The Airflow `ingestion_dag` runs every hour: `fetch_openaq`, `fetch_weather`, `merge`, then `validate` (pandera checks ranges and freshness; a failed validation skips the later tasks), then `build_features`, `materialize` and `batch_predict`.
+The Airflow `ingestion_dag` runs every hour: `fetch_openaq`, `fetch_weather`, `merge`, then `validate` (pandera checks ranges and freshness; a failed validation skips the later tasks), then `build_features`, `materialize` and `batch_predict`. On the full merged history the checks passed, after dropping 1,993 of 182,449 rows with missing values (`docs/evidence/10.0_data_validation.txt`).
 
 ![The ingestion DAG in Airflow](docs/evidence/7.1_ingestion_dag.png)
 
@@ -93,7 +95,7 @@ Two models are trained: a Logistic Regression baseline and XGBoost, tuned over a
 ![MLflow experiment on DagsHub](docs/evidence/5.2_tuning_runs.png)
 
 ### Step 6: The Kubeflow pipeline
-Training runs as a Kubeflow pipeline on Minikube with three steps: preprocess, train and evaluate. The Airflow `retraining_dag` can start it.
+Training runs as a Kubeflow pipeline on Minikube with three steps: preprocess, train and evaluate (which registers a passing model). The pipeline does not build a container: the serving image is built by the Deploy workflow and loads `@champion` at start-up. The Airflow `retraining_dag` can start it.
 
 ![Kubeflow pipeline run](docs/evidence/7.2_kubeflow_pipeline.png)
 
@@ -109,13 +111,17 @@ The Flask API loads the `@champion` model once at start-up and serves `GET /heal
 ![The BentoML service](docs/evidence/8.4_bentoml.png)
 
 ### Step 8: Deployment to AWS
-The image is stored in ECR and run on ECS Fargate in `ap-southeast-2` (0.25 vCPU, 1 GiB, a public IP, one security group that allows only the API port). The DagsHub login is kept in AWS Secrets Manager and the GitHub secrets hold the AWS keys. A budget of 5 USD per month guards the cost. There is no authentication and no HTTPS because this is a demonstration endpoint. The Deploy workflow builds the image, pushes it to ECR and waits for approval in the GitHub Environment `production` before updating the service.
+The image is stored in ECR and run on ECS Fargate in `ap-southeast-2` (0.25 vCPU, 1 GiB, a public IP, one security group that allows only the API port). The DagsHub login is kept in AWS Secrets Manager and the GitHub secrets hold the AWS keys. A budget of 5 USD per month guards the cost. There is no authentication and no HTTPS because this is a demonstration endpoint. After CI passes on `main`, the Deploy workflow builds the image, pushes it to ECR and updates the service through the GitHub Environment `production`. A required reviewer has not been added to that environment yet.
 
 ![The ECR repository with the pushed image](docs/evidence/9.1_ecr.png)
 
 ![GitHub Actions secrets (names only)](docs/evidence/9.1_github_secrets.png)
 
 ![AWS monthly budget of 5 USD](docs/evidence/9.1_budget.png)
+
+![S3 bucket used as the second DVC remote (Sydney region)](docs/evidence/9.4_s3_bucket.png)
+
+![The DVC data in the S3 bucket, stored by hash under dvc/files/md5.](docs/evidence/9.4_s3_dvc_files.png)
 
 ![A Deploy workflow run](docs/evidence/8.5_deploy_run.png)
 
@@ -147,12 +153,14 @@ The API exposes request, error, latency and invalid-request counters with a `mod
 
 ![CloudWatch log group /ecs/lahore-smog-api](docs/evidence/10.4_cloudwatch_logs.png)
 
+![ECS CPU and memory metrics in CloudWatch (account number hidden). CPU peaks at the deployments, when a new task starts; memory stays near 23 percent.](docs/evidence/10.4_ecs_cpu_memory.png)
+
 On real data the drift check returned **True**: 19 of 20 features had drifted between the training data (141,720 rows, 27 May 2025 to 31 October 2026) and one week in November (2,322 rows). The change of season explains most of this.
 
 ### Step 11: Ground truth and daily retraining
-`ground_truth` compares past predictions with the PM2.5 that actually followed, once the 15-hour windows have ended, and writes `performance.csv` and an MLflow run in the `monitoring` experiment. The daily `retraining_dag` runs ground truth, the drift check and a `decide` step, then versions the data and triggers Kubeflow. The run continues only if there is drift, the live macro-F1 is below the gate, it is the weekly day, or someone started it by hand.
+`ground_truth` compares past predictions with the PM2.5 that actually followed, once the 15-hour windows have ended, and writes `performance.csv` and an MLflow run in the `monitoring` experiment. The daily `retraining_dag` runs ground truth, the drift check and a `decide` step, then validates the data, versions it and triggers Kubeflow. A failed validation stops the run, and failed tasks are retried twice. The run continues only if there is drift, the live macro-F1 is below the gate, it is the weekly day, or someone started it by hand.
 
-![The retraining DAG](docs/evidence/7.3_retraining_dag.png)
+![The retraining DAG (screenshot taken before validate_data was added)](docs/evidence/7.3_retraining_dag.png)
 
 ![Airflow runs of the retraining DAG: ground_truth, drift_check and decide succeeded](docs/evidence/10.5_airflow_retraining_runs.png)
 
@@ -175,6 +183,8 @@ Exactly two models, both wrapped in scikit-learn's `MultiOutputClassifier` (3 ou
 **Metric.** Each window's classes are imbalanced, so plain accuracy would reward always predicting the majority class. Macro-F1 gives every class equal weight. The three windows are averaged into one number, `avg_macro_f1`, the single pass/fail score.
 
 **Split.** The test set is the last 14 days of data, with a 1-day gap before it. This is a forecasting problem, so training on future rows and testing on the past would leak information. The gap keeps the 15-hour label lookahead strictly on one side.
+
+**No separate validation set.** The data is split into train and test only, so the tuning grid is compared on the test period and the reported score of the chosen model is somewhat optimistic. A third, validation split is the right next step.
 
 **Quality gate.** A candidate is registered and receives the `champion` alias only if (1) its average macro-F1 is at least 0.35 (lowered from 0.50 because the best candidates scored about 0.45) and (2) it is at least as good as the current champion. A model that fails is never registered.
 
@@ -201,7 +211,7 @@ A multi-day live run was not possible at the end of the project because most sta
 
 ## 7. Governance, rollback and security
 
-- **Approval gates.** Pull requests need one approval and green CI; ECS deploys need approval in `production`; rolling out a model or rolling back is manual.
+- **Gates.** A failed CI run blocks the deploy, and a model that fails the quality gate is never registered. Rolling out a model or rolling back is manual. Human approval is not yet enforced: `main` has no branch protection and the `production` environment has no required reviewer.
 - **Candidate against champion.** `governance/model_comparison.py` scores both models on the same test split and reports WOULD PASS or WOULD FAIL.
 - **Tests and lint.** 138 tests pass (2 skip where `git` is not installed) and `ruff` is clean.
 
@@ -240,8 +250,8 @@ The running services load `@champion` at start-up, so ECS and Kubernetes need a 
 | Daily ground truth, drift check, retrain decision | Automatic (Airflow) |
 | Training, evaluation, quality gate, promotion to `@champion` | Automatic, only if the gate passes |
 | CI checks and Trivy scans on every push and pull request | Automatic |
-| Merging to `main` | Manual (pull request with approval) |
-| Deploying to ECS | Manual approval |
+| Merging to `main` | Manual (pull request) |
+| Deploying to ECS after CI passes on `main` | Automatic |
 | Rolling out a new model to the running API, rollback | Manual |
 | Stopping the ECS task and AWS teardown at the end | Manual |
 
@@ -278,6 +288,15 @@ The work was divided into modules in the project plan. Each member was responsib
 | **Mahnoor** | 1.3 validation, 2.2 DVC, 3.1 risk labelling, 4.2 Feast offline store, 5.2 XGBoost and tuning, 6.1 data tests, 7.2 Kubeflow pipeline, 8.2 Flask API, 8.4 BentoML, 9.2 ECS Fargate, 10.1 Prometheus, 10.4 CloudWatch, 11.4 governance and rollback |
 | **Fatima** | 1.1 OpenAQ ingestion, 3.2 feature engineering, 4.3 online store and batch prediction, 5.1 baseline model, 6.3 API tests, 7.1 Airflow and ingestion DAG, 8.3 Docker and Compose, 8.5 CD workflow, 9.3 Kubernetes, 10.3 drift check, 10.5 ground truth, 11.1 Trivy |
 | **Faryal** | 1.2 weather ingestion, 2.1 repository setup, 3.3 advisory text, 4.1 Feast repo, 5.3 evaluation and registry, 6.2 model tests, 7.3 retraining DAG, 8.1 CI, 9.1 AWS setup, 9.4 S3, 10.2 Grafana, 11.2 secrets, 11.3 risk and ethics |
+
+### Contribution statement: Faryal
+
+My work covered these parts of the project:
+
+- **Data and features:** weather ingestion from Open-Meteo, the advisory text that turns the predicted categories into plain language, the Feast feature repository, and the feature store documentation and tests.
+- **Models:** evaluation and the model registry, including the quality gate that decides whether a model becomes the champion, and the model tests.
+- **Automation:** the daily retraining DAG in Airflow and the CI workflow in GitHub Actions.
+- **Cloud and operations:** the AWS setup (access policy and budget), the S3 storage for data versions, the Grafana dashboard and alert, secrets management, and the risk and ethics assessment.
 
 ## 13. Reproduction
 

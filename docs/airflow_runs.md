@@ -15,7 +15,10 @@ Start Airflow with `docker compose up --build` (UI: http://localhost:8080).
 batch predict. If validation fails, the later tasks are skipped.
 
 `retraining_dag` runs daily:
-`ground_truth -> drift_check -> decide -> version_data -> trigger_kfp`
+`ground_truth -> drift_check -> decide -> validate_data -> version_data -> trigger_kfp`
+
+`validate_data` runs the same checks as the hourly ingestion (without the freshness filter). If it fails,
+nothing is versioned or trained. Every task in this DAG is retried twice, five minutes apart.
 
 `decide` lets the run continue if at least one of these is true:
 

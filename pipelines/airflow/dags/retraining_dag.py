@@ -1,6 +1,6 @@
 """Daily retraining DAG (Module 7.3).
 
-ground_truth -> drift_check -> decide -> version_data -> trigger_kfp
+ground_truth -> drift_check -> decide -> validate_data -> version_data -> trigger_kfp
 
 - ground_truth: compare past predictions with what actually happened (Module 10.5);
   writes live accuracy and macro-F1 to data/monitoring/performance.csv
@@ -9,18 +9,22 @@ ground_truth -> drift_check -> decide -> version_data -> trigger_kfp
 - decide: ShortCircuitOperator. Retraining goes on only if there is drift, OR the latest
   live macro-F1 is below the quality gate minimum, OR it is the weekly retrain day,
   OR the DAG was started by hand. Otherwise every later task is skipped.
+- validate_data: schema and quality checks on the merged data (src.data.validate, without
+  the freshness filter, because training uses the history). A failed check stops the run,
+  so nothing is versioned or trained
 - version_data: dvc add data/raw -> dvc repro -> dvc push (DagsHub) -> dvc push -r s3
 - trigger_kfp: run_pipeline.py submits the Kubeflow training pipeline with the Git commit
   and DVC data hash (KFP_HOST, default: the host's port-forward on 8888)
 
 Every task runs our code with the project venv (/opt/project-venv), never with
 Airflow's own Python environment. The project folder is mounted at PROJECT_DIR.
+A failed task is retried twice, five minutes apart.
 """
 
 import csv
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import yaml
 from airflow import DAG
@@ -38,6 +42,9 @@ VERSION_DATA = (
     f"cd {PROJECT_DIR} && export PATH={VENV_BIN}:$PATH"
     " && dvc add data/raw && dvc repro && dvc push && dvc push -r s3"
 )
+
+
+RETRIES = {"retries": 2, "retry_delay": timedelta(minutes=5)}
 
 
 def run_module(module):
@@ -83,11 +90,12 @@ def should_retrain(dag_run, data_interval_end, ti):
 
 with DAG(
     dag_id="retraining_dag",
-    description="Daily: ground truth -> drift check -> decide -> version data -> train",
+    description="Daily: ground truth -> drift check -> decide -> validate -> version data -> train",
     schedule="@daily",
     start_date=datetime(2026, 11, 1),
     catchup=False,
     max_active_runs=1,
+    default_args=RETRIES,
     tags=["lahore-smog-risk", "retraining"],
 ) as dag:
     ground_truth = BashOperator(
@@ -104,6 +112,10 @@ with DAG(
         python_callable=should_retrain,
     )
 
+    validate_data = BashOperator(
+        task_id="validate_data",
+        bash_command=f"{run_module('src.data.validate')} --no-freshness",
+    )
     version_data = BashOperator(
         task_id="version_data",
         bash_command=VERSION_DATA,
@@ -113,4 +125,4 @@ with DAG(
         bash_command=f"{run_module('pipelines.kubeflow.run_pipeline')} --host {KFP_HOST}",
     )
 
-    ground_truth >> drift_check >> decide >> version_data >> trigger_kfp
+    ground_truth >> drift_check >> decide >> validate_data >> version_data >> trigger_kfp

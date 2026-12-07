@@ -6,10 +6,10 @@ Who may change what, and how to undo it. The rules come from the project plan (S
 
 | Step | Gate | Automatic or manual |
 |---|---|---|
-| Code change reaches `main` | Pull request with one approval from another team member, and CI green (lint, tests, build, Trivy) | Manual approval |
+| Code change reaches `main` | Pull request with CI green (lint, tests, build, Trivy). Not enforced: `main` has no branch protection yet | Manual |
 | Train and evaluate a model | `evaluate.py` recomputes the metrics on the time-based test split | Automatic |
 | Promote a model to `@champion` | **Quality gate**: average macro-F1 >= `quality_gate.min_avg_macro_f1` (`configs/model_params.yaml`) **and** at least as good as the current champion. Only a model that passes is registered | Automatic, only if the gate passes |
-| Deploy an image to ECS | GitHub Environment `production` with required reviewers | Manual approval |
+| Deploy an image to ECS | CI green on `main`, deployed through the GitHub Environment `production`. No required reviewer is configured yet (a repository admin can add one) | Automatic |
 | Roll out a new champion to the running API | Run the Deploy workflow by hand (`workflow_dispatch`) or `kubectl rollout restart` | Manual |
 | Roll back the champion | `governance/rollback.py`, then restart the API | Manual |
 
@@ -36,7 +36,7 @@ python -m governance.rollback --to-version 2   # @champion -> a chosen version
 1. Run with `--dry-run` first and check the two version numbers.
 2. Run it for real. The version it moves back to gets the tag `rolled_back_from=<old champion version>`.
 3. Restart the API so it loads the old model:
-   - ECS: Actions > **Deploy** > Run workflow, `image_tag` = `latest`, then approve the `production` environment.
+   - ECS: Actions > **Deploy** > Run workflow, `image_tag` = `latest`, and approve the `production` environment if a reviewer has been configured.
    - Kubernetes: `kubectl rollout restart deployment/lahore-smog-api`.
 4. Check `GET /model-info`: `model_version` must show the old version.
 5. Write down why in the pull request or team chat. Find the cause before the next promotion.

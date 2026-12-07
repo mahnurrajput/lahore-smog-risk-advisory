@@ -340,4 +340,4 @@ Mahnoor, Fatima and Faryal.
 
 ## Data licensing and attribution
 
-Air-quality data is provided by OpenAQ. Weather data is provided by Open-Meteo under the CC BY 4.0 licence. Punjab EPA and PAQI figures are used only for manual cross-checks of the results.
+Air-quality data is provided by OpenAQ. Weather data is provided by Open-Meteo under the CC BY 4.0 licence. Punjab EPA and PAQI figures are used only for manual cross-checks of the results. Full licence notes, project risks and limitations (including that this is **not medical advice**): [`docs/risk_assessment.md`](docs/risk_assessment.md).

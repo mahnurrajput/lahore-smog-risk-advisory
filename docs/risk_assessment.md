@@ -38,4 +38,15 @@ Rules for the team:
 
 ## 3. Limitations
 
-(added in the next commit)
+Read these before trusting an advisory.
+
+1. **Not medical advice.** The advisory is a rough guide from a student project. It does not know your health, your age or how long you will be outside. Follow official guidance and a doctor's advice.
+2. **Low-cost sensors read high in humid air.** The stations are low-cost optical sensors. In humid air, particles take up water and the sensor reports more PM2.5 than is really there. Winter fog days can look worse than they are. We do not correct for this. Humidity is only a feature the model can learn from.
+3. **Station placement bias.** The 18 stations are mostly in some neighbourhoods (for example DHA, Gulberg, Model Town) and not spread evenly over Lahore. Areas without a station, and the area near a very busy road or a brick kiln, may be very different from what we predict. A station with no recent reading is skipped, so coverage changes from hour to hour.
+4. **24-hour breakpoints on 5-hour averages.** The EPA breakpoints in `configs/risk_thresholds.yaml` are designed for 24-hour averages. We apply them to 5-hour averages, which is an approximation. A 5-hour spike can be labelled "Unhealthy" when the 24-hour figure would still be lower. Labels use PM2.5 only.
+5. **Modest accuracy.** The best model reaches an average macro-F1 of about 0.45, so the quality gate was lowered from 0.50 to 0.35 (`docs/model_selection.md`). Lahore is rarely in the "Safe" class, so that class has few examples and is predicted poorly. Further ahead (10 to 15 hours) the forecast is less reliable.
+6. **Short history.** Training data starts in 2025 and covers only one full smog season, so a very unusual season is not well represented.
+7. **Weather is observed, not forecast.** The model uses the weather at the time of the request, not a weather forecast, and one weather point for the whole city.
+8. **No login, public demo.** The demo API on AWS has no authentication and no HTTPS, and its IP changes whenever the task restarts. It is not a production service.
+9. **Known gaps in the code.** The `/predict` endpoint returns an error 500 instead of 400 for a timestamp near the year 2262.
+

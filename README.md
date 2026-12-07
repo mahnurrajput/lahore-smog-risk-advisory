@@ -44,7 +44,7 @@ pip install -r requirements.txt
 cp .env.example .env               # PowerShell: Copy-Item .env.example .env
 ```
 
-Set the values in `.env`. This file is excluded from version control and must never be committed.
+Set the values in `.env`. This file is excluded from version control and must never be committed. Where each secret is stored: `docs/secrets.md`.
 
 | Variable | Purpose |
 |---|---|
@@ -327,6 +327,47 @@ The same steps apply to `dvc.lock`. After resolving it, run `dvc repro` so the l
 - With the merge driver enabled, the same merge succeeds. The result has 1,227 files, containing both teammates' files.
 
 The demo branches were local only and were deleted afterwards. Nothing from them was pushed.
+
+## Teardown and cleanup (AWS)
+
+Do this when the project ends so nothing keeps costing money. Names are in `docs/aws_deployment.md` and `docs/s3_storage.md`.
+Run in order; every command uses region `ap-southeast-2`. Check the result in the console afterwards.
+
+```bash
+export AWS_REGION=ap-southeast-2
+
+# 1. ECS: stop the task, then delete the service and cluster
+aws ecs update-service --cluster lahore-smog-cluster --service lahore-smog-api --desired-count 0
+aws ecs delete-service --cluster lahore-smog-cluster --service lahore-smog-api --force
+aws ecs delete-cluster --cluster lahore-smog-cluster
+
+# 2. Task definitions: deregister every revision
+for arn in $(aws ecs list-task-definitions --family-prefix lahore-smog-api --query 'taskDefinitionArns[]' --output text); do
+  aws ecs deregister-task-definition --task-definition "$arn" > /dev/null
+done
+
+# 3. Container images, logs and the secret
+aws ecr delete-repository --repository-name lahore-smog-api --force
+aws logs delete-log-group --log-group-name /ecs/lahore-smog-api
+aws secretsmanager delete-secret --secret-id lahore-smog/dagshub --force-delete-without-recovery
+
+# 4. Network: the security group (after the task is gone)
+aws ec2 delete-security-group --group-name lahore-smog-api-sg
+
+# 5. S3: empty and delete the DVC bucket (the data is still in DagsHub)
+aws s3 rb s3://lahore-smog-dvc-456 --force
+dvc remote remove s3
+```
+
+Then, by hand:
+
+1. **IAM:** delete the access keys of user `smog-deployer`, then the user and its policy.
+2. **GitHub:** delete the repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` (Settings > Secrets and variables > Actions).
+3. **DagsHub:** revoke the access token if it was shared (Settings > Tokens).
+4. **Laptop:** `minikube delete`, and remove `.env` and `.dvc/config.local` if the machine is shared.
+5. **Billing:** after 24 hours, open Billing and Cost Explorer and check that no ECS, ECR, S3 or Secrets Manager charge is still running. Keep the budget alert until then.
+
+Secret names and where they are stored: `docs/secrets.md`.
 
 ## Contributing
 

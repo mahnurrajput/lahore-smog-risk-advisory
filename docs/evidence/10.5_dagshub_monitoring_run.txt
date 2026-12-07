@@ -1,0 +1,20 @@
+10.5 Ground-truth tracking - run logged to the shared DagsHub MLflow experiment 'monitoring', 2026-12-07
+Run      : live-2026-12-07T17:07:40Z  (id cb7c3a30534c46e2bf6dd51401401d54, experiment id 1)
+Link     : https://dagshub.com/mahnurrajput/lahore-smog-risk-advisory.mlflow/#/experiments/1/runs/cb7c3a30534c46e2bf6dd51401401d54
+Inputs   : data/predictions/predictions.csv written by `python -m src.serving.batch_predict` (champion v1, 9 rows, features of 2026-12-04,
+           predicted 2026-12-07) and data/interim/merged.parquet rebuilt from OpenAQ + Open-Meteo data up to 2026-12-07.
+Caveats  : SMALL and RETROSPECTIVE. Only 9 of 18 stations had recent data (see docs/station_status_2026-12-07.md). The predictions were made after
+           their windows had ended (features only use data up to their own hour, so there is no leakage). Nearly all labels are
+           "Hazardous", so the macro-F1 is inflated. The run carries a 'note' tag saying this. The earlier larger run in
+           docs/evidence/10.5_ground_truth.txt is a backtest on stored features.
+
+$ python -m src.monitoring.ground_truth
+Scored 9 predictions (0 still pending), model version(s) 1, window 2026-11-30T17:07:40Z to 2026-12-07T17:07:40Z
+  risk_0_5h: macro-F1 1.000, accuracy 1.000
+  risk_5_10h: macro-F1 0.471, accuracy 0.889
+  risk_10_15h: macro-F1 1.000, accuracy 1.000
+avg macro-F1 0.824, avg accuracy 0.963 -> data/monitoring/performance.csv
+Logged to the MLflow experiment 'monitoring'
+
+data/monitoring/performance.csv (one row):
+computed_at=2026-12-07T17:07:40Z window=2026-11-30..2026-12-07 n_scored=9 n_pending=0 model_versions=1 avg_macro_f1=0.8235 avg_accuracy=0.9630

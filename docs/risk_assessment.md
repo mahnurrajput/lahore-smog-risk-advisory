@@ -21,7 +21,20 @@ Likelihood and impact: L = low, M = medium, H = high.
 
 ## 2. Data licensing and attribution
 
-(added in the next commit)
+| Source | What we use it for | Licence / terms | What we do |
+|---|---|---|---|
+| **OpenAQ** (API v3) | Station PM1, PM2.5, particle count, temperature and humidity for 18 Lahore stations | OpenAQ passes on data from its providers, and each provider sets its own licence. Access needs a free API key | Credit OpenAQ in the README and REPORT.md. Respect the rate limit (60 requests/min, 2,000/hour). Keep the key in `.env` only. Do not redistribute the raw data outside the project |
+| **Open-Meteo** | Weather features for one point in Lahore (31.5204, 74.3587) | **CC BY 4.0**. The free API is for **non-commercial** use | Credit Open-Meteo in the README and REPORT.md. This project is non-commercial (coursework). Commercial use would need a paid plan |
+| **Punjab EPA** | Manual sanity check of our numbers | Public figures, no code or data download | Looked at by hand only. Nothing from Punjab EPA is stored in the repository, the data or the model |
+| **PAQI** | Manual sanity check of our numbers | Same as Punjab EPA | Manual use only. No code, no stored data |
+| **US EPA 2024 PM2.5 breakpoints** | Class boundaries in `configs/risk_thresholds.yaml` | US government publication | The boundaries are our own grouping of the EPA categories into 4 classes |
+
+Rules for the team:
+
+- Do not add a new data source without team agreement and a licence check (plan Section 1.5).
+- Do not copy Punjab EPA or PAQI numbers into the repository or into training data.
+- Station data is environmental data. No personal data is collected, stored or shown.
+- If the project is ever used commercially, the Open-Meteo terms and each OpenAQ provider's licence must be checked again.
 
 ## 3. Limitations
 

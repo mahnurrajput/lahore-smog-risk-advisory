@@ -64,4 +64,4 @@ Purpose: show that a model below the gate is not promoted.
 | `model_comparison.py` and `rollback.py` | Done and unit-tested (`tests/test_governance.py`) |
 | Rollback against the real registry | Dry run done: `docs/evidence/11.4_rollback_dry_run.txt`. The registry has only one version, so a real rollback is **not yet demonstrated** |
 | Real rollback demo | Needs a second registered version (a candidate that beats the champion) |
-| Failed-gate demo with 0.99 | Procedure above. **Not yet run** on the shared DagsHub experiment |
+| Failed-gate demo | **Done** with a real candidate that scored below the champion (0.4282 against 0.4493): `docs/evidence/11.4_failed_gate.txt`. Nothing was registered and `@champion` stayed at v1. The 0.99 variant in section 4 has not been run on the shared experiment; a candidate below the champion shows the same behaviour |

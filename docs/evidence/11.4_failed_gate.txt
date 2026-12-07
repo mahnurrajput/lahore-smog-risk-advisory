@@ -1,0 +1,27 @@
+Module 11.4 - failed quality gate on the real registry, 2026-12-07
+Candidate: XGBoost run e7992543c4764ec7ab8634221a070755 (trained today by `python -m src.models.train`)
+Champion : v1, run 23cf5acbd4694dc1a9dc73d9ac6c4caf, avg_macro_f1 0.4493
+Gate     : avg_macro_f1 >= 0.35 (configs/model_params.yaml) AND >= the champion
+
+$ python -m governance.model_comparison e7992543c4764ec7ab8634221a070755
+window           cand F1  champ F1  cand acc champ acc
+risk_0_5h         0.5135    0.5456    0.8718    0.8768
+risk_5_10h        0.3819    0.4019    0.8201    0.8278
+risk_10_15h       0.3892    0.4004    0.8162    0.8177
+average F1        0.4282    0.4493
+Minimum average macro-F1 (quality gate): 0.35
+Candidate minus champion: -0.0211
+Verdict: WOULD FAIL the gate -> champion stays
+
+$ python -m src.models.evaluate e7992543c4764ec7ab8634221a070755
+INFO Gate FAILED for run e7992543c4764ec7ab8634221a070755: avg_macro_f1=0.4282, champion=0.44931033517601043, min=0.3500
+INFO avg_macro_f1 = 0.4282
+INFO   risk_0_5h: macro_f1=0.5135 accuracy=0.8718
+INFO   risk_5_10h: macro_f1=0.3819 accuracy=0.8201
+INFO   risk_10_15h: macro_f1=0.3892 accuracy=0.8162
+INFO Quality gate FAILED -> champion unchanged
+
+Registry after the run (read back from DagsHub): aliases {'champion': '1'}, versions ['1'].
+No new version was registered, and the champion is unchanged. The candidate run now has quality_gate_passed = 0.
+Here the candidate lost to the champion (-0.0211), so the minimum was not changed. The gate was NOT set to 0.99;
+that variant is covered by tests/test_governance.py::test_failed_gate_demo_value_blocks_everything.
